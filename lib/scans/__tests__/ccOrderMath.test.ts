@@ -50,6 +50,13 @@ describe('buildCreditEntryOto', () => {
     expect(p.orders[0].legs).toEqual([{ ...leg, quantity: 3, action: 'Buy to Close' }]);
     expect(JSON.stringify(p)).not.toMatch(/Stop/);
   });
+  it('entry time-in-force is selectable; the exit stays GTC (CC-ENTRY-DAY-0001)', () => {
+    const d = buildCreditEntryOto({ entryPerShare: 0.4, profitBuybackPerShare: 0.2, quantity: 1, leg, entryTimeInForce: 'Day' });
+    expect(d['trigger-order']['time-in-force']).toBe('Day');
+    expect(d.orders[0]['time-in-force']).toBe('GTC');
+    const g = buildCreditEntryOto({ entryPerShare: 0.4, profitBuybackPerShare: 0.2, quantity: 1, leg });
+    expect(g['trigger-order']['time-in-force']).toBe('GTC');
+  });
   it('prices are per share with two decimals', () => {
     const p = buildCreditEntryOto({ entryPerShare: 1.1, profitBuybackPerShare: 0.55, quantity: 1, leg });
     expect(p['trigger-order'].price).toBe('1.10');

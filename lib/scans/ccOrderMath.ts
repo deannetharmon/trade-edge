@@ -36,6 +36,8 @@ export interface CcEntryOtoInput {
   profitBuybackPerShare: number;
   quantity: number;
   leg: { action: string; quantity: number; [key: string]: unknown };
+  /** CC-ENTRY-DAY-0001: time-in-force of the ENTRY only. Defaults to 'GTC' (the CSP no-stop path). Covered calls pass 'Day'. The exit is always GTC. */
+  entryTimeInForce?: 'GTC' | 'Day';
 }
 
 /**
@@ -54,7 +56,7 @@ export function buildCreditEntryOto(input: CcEntryOtoInput) {
   return {
     type: 'OTO' as const,
     'trigger-order': {
-      'time-in-force': 'GTC',
+      'time-in-force': input.entryTimeInForce ?? 'GTC',
       'order-type': 'Limit',
       price: input.entryPerShare.toFixed(2),
       'price-effect': 'Credit',

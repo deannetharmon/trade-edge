@@ -7,7 +7,7 @@
 // rule), not a branch inside the multi-leg TradeModal. Differences from the CSP dialog, all Ian's rulings:
 //   - Coverage is PROVEN by a fresh broker read when the dialog opens, before the dry run, and again inside the submit
 //     gate immediately before the broker call (submitCcOrderIfSafe). Unknown or short coverage means no order.
-//   - One contingent exit: a GTC buy-to-close at the profit target. NO stop order (assignment is acceptable).
+//   - Entry is a Day limit (CC-ENTRY-DAY-0001). One contingent exit: a GTC buy-to-close at the profit target. NO stop order (assignment is acceptable).
 //   - A strike below the broker cost basis needs an explicit acknowledgment and the dialog states the assignment result.
 // Every outside call comes through `deps` (lib/scans/ccOrderDeps.ts), so this file is tested with fakes.
 
@@ -165,7 +165,7 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
 
   const buildPayload = () => {
     if (!legBuild.ok) throw new Error(legBuild.reason);
-    return buildCreditEntryOto({ entryPerShare: entryLimit, profitBuybackPerShare: profitBuyback, quantity, leg: legBuild.leg });
+    return buildCreditEntryOto({ entryPerShare: entryLimit, profitBuybackPerShare: profitBuyback, quantity, leg: legBuild.leg, entryTimeInForce: 'Day' });
   };
 
   const validateQuote = async (expectedCredit?: number): Promise<number> => {
@@ -278,7 +278,7 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
           )}
           <div className="flex justify-between text-xs">
             <span className={th.textFaint}>Order type</span>
-            <span className={th.text}>Net Credit Limit {'·'} GTC</span>
+            <span className={th.text}>Net Credit Limit {'·'} Day</span>
           </div>
           <div className="flex justify-between text-xs">
             <span className={th.textFaint}>Quantity</span>
@@ -400,7 +400,7 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
               onClick={() => (dryRunResult ? placeOrder() : runDryRun())}
               className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold tracking-widest disabled:opacity-50"
             >
-              {phase === 'placing' ? 'PLACING...' : phase === 'dryrun' ? 'VALIDATING...' : needsAck && !acknowledged ? 'ACKNOWLEDGE TO CONTINUE' : dryRunResult ? 'PLACE + GTC' : 'DRY RUN'}
+              {phase === 'placing' ? 'PLACING...' : phase === 'dryrun' ? 'VALIDATING...' : needsAck && !acknowledged ? 'ACKNOWLEDGE TO CONTINUE' : dryRunResult ? 'PLACE ORDER' : 'DRY RUN'}
             </button>
           )}
         </div>
