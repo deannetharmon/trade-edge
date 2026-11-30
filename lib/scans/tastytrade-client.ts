@@ -141,6 +141,8 @@ export async function getMarketMetrics(symbols: string[], token: string) {
         : null,
       liquidityRating: item['liquidity-rating'] ?? null,
       earningsExpectedDate: item['earnings']?.['expected-report-date'] || null,
+      // PRETRADE-CHECKS-0001: the provider's next ex-dividend date ('1970-01-01' means none; callers normalize).
+      dividendExDate: item['dividend-ex-date'] || null,
       hv30: item['historical-volatility-30-day'] != null
         ? parseFloat(item['historical-volatility-30-day'])
         : null,
@@ -174,6 +176,8 @@ export interface ExecutableOptionQuote {
   ask: number | null;
   updatedAt: string | null;
   ageSeconds: number | null;
+  /** `is-trading-halted` from the quote payload; null/undefined when the payload does not say. */
+  tradingHalted?: boolean | null;
 }
 
 function quoteTimestamp(value: unknown): string | null {
@@ -195,7 +199,9 @@ export async function getExecutableOptionQuotes(symbols: string[], token: string
     const ask = item?.ask != null ? Number(item.ask) : null;
     const updatedAt = quoteTimestamp(item?.['updated-at'] ?? item?.['summary-date']);
     const ageSeconds = updatedAt == null ? null : Math.max(0, (Date.now() - Date.parse(updatedAt)) / 1000);
-    return { symbol, bid: Number.isFinite(bid) ? bid : null, ask: Number.isFinite(ask) ? ask : null, updatedAt, ageSeconds };
+    const haltedRaw = item?.['is-trading-halted'];
+    const tradingHalted = typeof haltedRaw === 'boolean' ? haltedRaw : haltedRaw === 'true' ? true : haltedRaw === 'false' ? false : null;
+    return { symbol, bid: Number.isFinite(bid) ? bid : null, ask: Number.isFinite(ask) ? ask : null, updatedAt, ageSeconds, tradingHalted };
   });
 }
 

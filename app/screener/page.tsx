@@ -69,7 +69,8 @@ import { evaluateLeapsEntry } from '@/lib/scans/leapsEntryQualification';
 import { leapsReviewTradeDisabledReason } from '@/lib/leaps-analysis/tradeQualification';
 import { computePmccScore } from '@/lib/scans/pmccScore';
 import { PMCC_DECISION_POLICY_VERSION, pmccDecisionRankEligible, unavailablePmccDecision } from '@/lib/scans/pmccDecision';
-import { evaluateEventRisk, type EventRiskResult } from '@/lib/scans/eventRisk';
+import { evaluatePreTrade, runPreTradeChecks, type PreTradeCheckResult } from '@/lib/scans/preTradeChecks';
+import { browserPreTradeDeps } from '@/lib/scans/preTradeChecksBrowser';
 import { computePmccBestFit, describePmccBestFitComparison, type PmccBestFitProfile } from '@/lib/scans/pmccBestFit';
 import { summarizePmccLegRejections } from '@/lib/scans/pmccAuditSummary';
 import { HeldCompareForPairs } from '@/features/screener/components/HeldCompareCard';
@@ -4876,11 +4877,32 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
   const [orderId, setOrderId] = useState('');
   const [entryLimit, setEntryLimit] = useState(parseFloat(pair.shortLeg.executablePrice.toFixed(2)));
   const [occAcknowledgedAt, setOccAcknowledgedAt] = useState<string | null>(null);
-  const [eventRisk, setEventRisk] = useState<EventRiskResult>(() => evaluateEventRisk({
-    now: new Date().toISOString(), shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
-    quoteAgeSeconds: null, tradingHalted: null, eventCheckedAt: null, earningsDate: null, exDividendDate: null,
-    splitOrSymbolChangeDate: null, shortIsItmOrNearItm: false, standardContract: null, occAcknowledgedAt: null,
-  }, { version: 'event-risk-v1', quoteMaxAgeSeconds: 15, eventMaxAgeMinutes: 15 }));
+  // PRETRADE-CHECKS-0001: live quote, halt status and event dates, read when the dialog opens, on Retry, and again right before a dry run or submit.
+  // The scan's own quote age is never graded here: it is always older than the limit by the time a trader clicks.
+  const [check, setCheck] = useState<PreTradeCheckResult | null>(null);
+  const [checking, setChecking] = useState(true);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+  const shortOcc = pair.shortLeg.occSymbol ?? '';
+  const requiredOcc = [shortOcc];
+  const evaluateChecks = (c: PreTradeCheckResult | null, acknowledgedAt: string | null) => evaluatePreTrade({
+    check: c, shortOcc, requiredOcc, shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
+    shortIsItmOrNearItm: result.price != null && result.price >= pair.shortLeg.strike * 0.99, occAcknowledgedAt: acknowledgedAt, now: new Date(),
+  });
+  const refreshChecks = async () => {
+    setChecking(true);
+    const fresh = await runPreTradeChecks({ symbol: result.symbol, occSymbols: requiredOcc, shortExpiration: pair.shortLeg.expiration, deps: browserPreTradeDeps });
+    if (mountedRef.current) { setCheck(fresh); setChecking(false); }
+    return fresh;
+  };
+  useEffect(() => { void refreshChecks(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const evaluation = evaluateChecks(check, occAcknowledgedAt);
+  /** Re-reads everything and returns the reasons it still cannot go, or null when it can. */
+  const recheckBlockers = async (): Promise<string | null> => {
+    const fresh = await refreshChecks();
+    const verdict = evaluateChecks(fresh, occAcknowledgedAt);
+    return verdict.clear ? null : verdict.rows.filter(r => !r.ok).map(r => r.text).join(' ');
+  };
 
   const loadSnapshot = async () => {
     setPhase('loading'); setError('');
@@ -4900,28 +4922,6 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
 
   useEffect(() => { loadSnapshot(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const from = new Date().toISOString().slice(0, 10);
-    const to = pair.shortLeg.expiration;
-    fetch(`/api/event-risk?symbol=${encodeURIComponent(result.symbol)}&from=${from}&to=${to}`)
-      .then(async response => response.ok ? response.json() : Promise.reject(new Error('Event calendar unavailable')))
-      .then(data => {
-        if (cancelled || !data?.verified || !data?.events) return;
-        const events = data.events;
-        setEventRisk(evaluateEventRisk({
-          now: new Date().toISOString(), shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
-          quoteAgeSeconds: pair.shortLeg.quote.ageSeconds ?? Infinity,
-          tradingHalted: false, eventCheckedAt: events.checkedAt ?? null,
-          earningsDate: events.earningsDate ?? null, exDividendDate: events.exDividendDate ?? null,
-          splitOrSymbolChangeDate: events.splitOrSymbolChangeDate ?? null,
-          shortIsItmOrNearItm: result.price != null && result.price >= pair.shortLeg.strike * 0.99,
-          standardContract: null, occAcknowledgedAt,
-        }, { version: 'event-risk-v1', quoteMaxAgeSeconds: 15, eventMaxAgeMinutes: 15 }));
-      })
-      .catch(() => { /* falls back to the unknown-age default state set above */ });
-    return () => { cancelled = true; };
-  }, [occAcknowledgedAt, pair.longLeg.expiration, pair.shortLeg.expiration, pair.shortLeg.quote.ageSeconds, pair.shortLeg.strike, result.price, result.symbol]);
 
   const money = (value: number | null | undefined) => value == null ? '—' : `$${value.toFixed(2)}`;
   const plDollar = positionSnapshot?.avgOpenPrice != null && positionSnapshot?.currentPrice != null
@@ -4940,7 +4940,7 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
   // phase is checked separately, in each disabled={...} expression.
   const canSubmit = positionSnapshot?.matched === true
     && quantity >= 1 && quantity <= (positionSnapshot?.quantity ?? 0)
-    && eventRisk.status !== 'NOT_QUALIFIED' && eventRisk.status !== 'WAIT_MONITOR';
+    && evaluation.clear && !checking;
 
   const submitRequestBody = (mode: 'dry-run' | 'submit') => {
     // buildHeldLeapsShortCallOrderLegs both validates the pair/quantity
@@ -4959,6 +4959,8 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
   const runDryRun = async () => {
     setPhase('dryrun'); setError(''); setDryRunPassed(false);
     try {
+      const blocked = await recheckBlockers();
+      if (blocked) { setError(`Not sent: ${blocked}`); setPhase('confirm'); return; }
       const res = await fetch('/api/pmcc-held-trade-review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: submitRequestBody('dry-run') });
       const data = await res.json();
       if (!res.ok) throw new Error(typeof data?.error === 'string' ? data.error : data?.error?.message ?? `Dry run failed (${res.status})`);
@@ -4973,6 +4975,8 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
   const placeOrder = async () => {
     setPhase('placing'); setError('');
     try {
+      const blocked = await recheckBlockers();
+      if (blocked) { setError(`Not sent: ${blocked}`); setPhase('confirm'); return; }
       const res = await fetch('/api/pmcc-held-trade-review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: submitRequestBody('submit') });
       const data = await res.json();
       if (!res.ok) throw new Error(typeof data?.error === 'string' ? data.error : data?.error?.message ?? `Order failed (${res.status})`);
@@ -5046,9 +5050,21 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
           />
         </div>
 
-        {(eventRisk.blockers.length > 0 || eventRisk.cautions.length > 0) && (
-          <p className={`text-xs rounded border px-3 py-2 mb-3 ${eventRisk.status === 'NOT_QUALIFIED' ? 'border-red-700 text-red-300' : 'border-amber-700 text-amber-300'}`}>{[...eventRisk.blockers, ...eventRisk.cautions].join(' · ')}</p>
-        )}
+        <div className={`rounded-lg border ${th.border} p-3 mb-3`} data-testid="pretrade-checks">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <p className="text-xs font-bold tracking-widest text-cyan-300">PRE-TRADE CHECKS</p>
+            <button type="button" onClick={() => { void refreshChecks(); }} disabled={checking}
+              className="rounded border border-cyan-700 px-2 py-0.5 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40">
+              {checking ? 'CHECKING…' : 'RETRY CHECKS'}
+            </button>
+          </div>
+          {evaluation.rows.map(row => (
+            <p key={row.id} className={`text-xs ${checking && !check ? th.textMuted : row.ok ? 'text-emerald-400' : 'text-red-300'}`}>
+              {checking && !check ? '…' : row.ok ? '✓' : '✗'} {row.text}
+            </p>
+          ))}
+          {evaluation.cautions.map(note => <p key={note} className="text-[11px] text-amber-300">{note}</p>)}
+        </div>
 
         <div className="rounded-lg border border-amber-700 bg-amber-500/5 p-3 mb-3">
           <p className="text-xs font-bold text-amber-300">OCC CONTRACT REVIEW</p>
@@ -5061,6 +5077,13 @@ function HeldPmccOrderModal({ result, th, onClose, shortDeltaMin, shortDeltaMax,
         </div>
 
         {error && <p className="text-xs text-red-400 mb-3">{error}</p>}
+        {phase === 'error' && (
+          <button type="button" data-testid="held-recover"
+            onClick={() => { setError(''); void refreshChecks(); if (positionSnapshot) setPhase('confirm'); else void loadSnapshot(); }}
+            className={`mb-3 w-full rounded-lg border ${th.border} py-2 text-xs font-bold tracking-widest text-cyan-300 hover:bg-cyan-500/10`}>
+            TRY AGAIN
+          </button>
+        )}
 
         {dryRunPassed && phase === 'confirm' && (
           <p className="text-[10px] text-emerald-400 mb-3">Dry run passed — buying power effect reviewed by the broker.</p>
@@ -5134,12 +5157,31 @@ function PmccTradeModal({ result, th, onClose, shortDeltaMin, shortDeltaMax, sho
   const [orderId, setOrderId] = useState<string>('');
   const [auditStatus, setAuditStatus] = useState<'idle' | 'saved' | 'failed'>('idle');
   const [executionCheck, setExecutionCheck] = useState<string>('Not yet rechecked for submission');
-  const [eventRisk, setEventRisk] = useState<EventRiskResult>(() => evaluateEventRisk({
-    now: new Date().toISOString(), shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
-    quoteAgeSeconds: null, tradingHalted: null, eventCheckedAt: null, earningsDate: null, exDividendDate: null,
-    splitOrSymbolChangeDate: null, shortIsItmOrNearItm: false, standardContract: null, occAcknowledgedAt: null,
-  }, { version: 'event-risk-v1', quoteMaxAgeSeconds: 15, eventMaxAgeMinutes: 15 }));
   const [occAcknowledgedAt, setOccAcknowledgedAt] = useState<string | null>(null);
+  // PRETRADE-CHECKS-0001: same live checks as the held-LEAP dialog (both legs must have a fresh two-sided quote).
+  const [check, setCheck] = useState<PreTradeCheckResult | null>(null);
+  const [checking, setChecking] = useState(true);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+  const shortOcc = pair.shortLeg.occSymbol ?? '';
+  const requiredOcc = [pair.longLeg.occSymbol, pair.shortLeg.occSymbol].filter((sym): sym is string => Boolean(sym));
+  const evaluateChecks = (c: PreTradeCheckResult | null, acknowledgedAt: string | null) => evaluatePreTrade({
+    check: c, shortOcc, requiredOcc, shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
+    shortIsItmOrNearItm: result.price != null && result.price >= pair.shortLeg.strike * 0.99, occAcknowledgedAt: acknowledgedAt, now: new Date(),
+  });
+  const refreshChecks = async () => {
+    setChecking(true);
+    const fresh = await runPreTradeChecks({ symbol: result.symbol, occSymbols: requiredOcc, shortExpiration: pair.shortLeg.expiration, deps: browserPreTradeDeps });
+    if (mountedRef.current) { setCheck(fresh); setChecking(false); }
+    return fresh;
+  };
+  useEffect(() => { void refreshChecks(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const evaluation = evaluateChecks(check, occAcknowledgedAt);
+  const recheckBlockers = async (): Promise<string | null> => {
+    const fresh = await refreshChecks();
+    const verdict = evaluateChecks(fresh, occAcknowledgedAt);
+    return verdict.clear ? null : verdict.rows.filter(r => !r.ok).map(r => r.text).join(' ');
+  };
   const [reviewSnapshot] = useState(() => ({
     createdAt: new Date().toISOString(), policyVersion: PMCC_DECISION_POLICY_VERSION,
     longAsk: pair.longLeg.quote.ask, shortBid: pair.shortLeg.quote.bid,
@@ -5149,38 +5191,11 @@ function PmccTradeModal({ result, th, onClose, shortDeltaMin, shortDeltaMax, sho
   const netDebit = pair.metrics?.netDebitPerShare ?? 0;
   const [entryLimit, setEntryLimit] = useState(parseFloat(netDebit.toFixed(2)));
 
-  useEffect(() => {
-    let cancelled = false;
-    const from = new Date().toISOString().slice(0, 10);
-    const to = pair.longLeg.expiration;
-    fetch(`/api/event-risk?symbol=${encodeURIComponent(result.symbol)}&from=${from}&to=${to}`)
-      .then(async response => response.ok ? response.json() : Promise.reject(new Error('Event calendar unavailable')))
-      .then(data => {
-        if (cancelled || !data?.verified || !data?.events) return;
-        const events = data.events;
-        setEventRisk(evaluateEventRisk({
-          now: new Date().toISOString(), shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
-          quoteAgeSeconds: Math.max(pair.longLeg.quote.ageSeconds ?? Infinity, pair.shortLeg.quote.ageSeconds ?? Infinity),
-          tradingHalted: false, eventCheckedAt: events.checkedAt ?? null,
-          earningsDate: events.earningsDate ?? null, exDividendDate: events.exDividendDate ?? null,
-          splitOrSymbolChangeDate: events.splitOrSymbolChangeDate ?? null,
-          shortIsItmOrNearItm: result.price != null && result.price >= pair.shortLeg.strike * 0.99,
-          standardContract: null, occAcknowledgedAt,
-        }, { version: 'event-risk-v1', quoteMaxAgeSeconds: 15, eventMaxAgeMinutes: 15 }));
-      })
-      .catch(() => { if (!cancelled) setEventRisk(evaluateEventRisk({
-        now: new Date().toISOString(), shortExpiration: pair.shortLeg.expiration, longExpiration: pair.longLeg.expiration,
-        quoteAgeSeconds: null, tradingHalted: null, eventCheckedAt: null, earningsDate: null, exDividendDate: null,
-        splitOrSymbolChangeDate: null, shortIsItmOrNearItm: false, standardContract: null, occAcknowledgedAt,
-      }, { version: 'event-risk-v1', quoteMaxAgeSeconds: 15, eventMaxAgeMinutes: 15 })); });
-    return () => { cancelled = true; };
-  }, [occAcknowledgedAt, pair.longLeg.expiration, pair.longLeg.quote.ageSeconds, pair.shortLeg.expiration, pair.shortLeg.quote.ageSeconds, pair.shortLeg.strike, result.price, result.symbol]);
 
   const hasOccSymbols = Boolean(pair.longLeg.occSymbol && pair.shortLeg.occSymbol);
   const canValidate = hasOccSymbols
     && result.pmccDecision?.action === 'NEW_PMCC_REVIEW_ALLOWED'
-    && eventRisk.status !== 'NOT_QUALIFIED'
-    && eventRisk.status !== 'WAIT_MONITOR';
+    && evaluation.clear && !checking;
   const debit = entryLimit * quantity;
 
   const buildPayload = (qty: number) => {
@@ -5202,7 +5217,7 @@ function PmccTradeModal({ result, th, onClose, shortDeltaMin, shortDeltaMax, sho
         policyVersion: reviewSnapshot.policyVersion,
         long: { occSymbol: pair.longLeg.occSymbol ?? null, ask: pair.longLeg.quote.ask, quoteAt: pair.longLeg.quote.quoteTimestamp ?? null },
         short: { occSymbol: pair.shortLeg.occSymbol ?? null, bid: pair.shortLeg.quote.bid, quoteAt: pair.shortLeg.quote.quoteTimestamp ?? null },
-        eventRisk, occAcknowledgedAt,
+        eventRisk: evaluation.eventRisk, occAcknowledgedAt,
       }),
     });
     if (!response.ok) throw new Error('Order submitted, but its review snapshot could not be saved.');
@@ -5228,6 +5243,8 @@ function PmccTradeModal({ result, th, onClose, shortDeltaMin, shortDeltaMax, sho
   const runDryRun = async () => {
     setPhase('dryrun'); setError('');
     try {
+      const blocked = await recheckBlockers();
+      if (blocked) { setError(`Not sent: ${blocked}`); setPhase('error'); return; }
       if (result.pmccDecision?.action !== 'NEW_PMCC_REVIEW_ALLOWED') throw new Error('PMCC structure is no longer eligible for review; refresh and review its current gate results.');
       await verifyExecutionQuotes();
       const accountNumber = await getAccountNumber();
@@ -5248,6 +5265,8 @@ function PmccTradeModal({ result, th, onClose, shortDeltaMin, shortDeltaMax, sho
   const placeOrder = async () => {
     setPhase('placing'); setError('');
     try {
+      const blocked = await recheckBlockers();
+      if (blocked) { setError(`Not sent: ${blocked}`); setPhase('error'); return; }
       if (result.pmccDecision?.action !== 'NEW_PMCC_REVIEW_ALLOWED') throw new Error('PMCC structure is no longer eligible for review; order submission is blocked pending review.');
       await verifyExecutionQuotes();
       const accountNumber = await getAccountNumber();
@@ -5300,6 +5319,22 @@ function PmccTradeModal({ result, th, onClose, shortDeltaMin, shortDeltaMax, sho
           {auditStatus === 'saved' && <p className="text-emerald-300">Submitted review snapshot saved for 18 months.</p>}
           {auditStatus === 'failed' && <p className="text-amber-300">Order submitted, but the review snapshot was not saved. Contact support before relying on this audit record.</p>}
           {result.pmccDecision?.gates.some(gate => gate.status !== 'pass') && <p className="mt-1 text-amber-300">{result.pmccDecision.gates.filter(gate => gate.status !== 'pass').map(gate => gate.explanation).join(' · ')}</p>}
+        </div>
+
+        <div className={`mb-4 rounded-lg border ${th.border} p-3`} data-testid="pretrade-checks">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <p className="text-xs font-bold tracking-widest text-cyan-300">PRE-TRADE CHECKS</p>
+            <button type="button" onClick={() => { void refreshChecks(); }} disabled={checking}
+              className="rounded border border-cyan-700 px-2 py-0.5 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40">
+              {checking ? 'CHECKING…' : 'RETRY CHECKS'}
+            </button>
+          </div>
+          {evaluation.rows.map(row => (
+            <p key={row.id} className={`text-xs ${checking && !check ? th.textMuted : row.ok ? 'text-emerald-400' : 'text-red-300'}`}>
+              {checking && !check ? '…' : row.ok ? '✓' : '✗'} {row.text}
+            </p>
+          ))}
+          {evaluation.cautions.map(note => <p key={note} className="text-[11px] text-amber-300">{note}</p>)}
         </div>
 
         <div className="mb-4 rounded-lg border border-amber-700/70 bg-amber-950/20 p-3 text-[10px] text-amber-100">
