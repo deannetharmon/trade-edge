@@ -29,14 +29,15 @@ export interface RecoveryCandidate extends CcAllRow {
   salePrice: number;
 }
 
-/** The weekly calls worth looking at, best first: not a pick-blocker other than "below your cost". Needs a delta. */
+/** The weekly calls worth looking at, best first: no pick-blocker other than the called-away ceiling. Needs a delta. */
 export function recoveryCandidates(rows: ReadonlyArray<CcAllRow>): RecoveryCandidate[] {
   const out: RecoveryCandidate[] = [];
   for (const r of rows) {
     if (r.delta === null || r.mid === null || r.collect === null) continue;
     if (r.delta < CC_RECOVERY.deltaLo - 1e-9 || r.delta > CC_RECOVERY.deltaHi + 1e-9) continue;
     if (r.dte < CC_RECOVERY.dteLo || r.dte > CC_RECOVERY.dteHi) continue;
-    if (r.reasons.some(x => x !== 'below_cost')) continue; // price gap, minimum pay, under the stock price, no quote
+    // Recovery keeps its own 0.15-0.25 delta band, independent of the called-away ceiling (CC-FLOOR-0001), so that one block is ignored.
+    if (r.reasons.some(x => x !== 'too_likely_called')) continue; // price gap, minimum pay, under the stock price, no quote
     out.push({ ...r, perDay: Math.round((r.collect / r.dte) * 100) / 100, salePrice: Math.round((r.strike + r.mid) * 100) / 100 });
   }
   return out.sort((a, b) => b.perDay - a.perDay || b.strike - a.strike).slice(0, CC_RECOVERY.top);

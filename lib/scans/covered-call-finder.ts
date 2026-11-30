@@ -27,6 +27,7 @@ import type { CoveredCallCapacity } from './covered-call-capacity';
 import type { EligibilityDecision } from '@/lib/decision/types';
 import { buildCandidateId } from './candidateIdentity';
 import { ccStrikeFloor } from './ccStrikeFloor';
+import { evaluateCcPickRule } from './ccPickRule';
 import { ccPremiumPerShare } from './ccPremium';
 import type { CcGrid, CcGridCell } from './ccGridTypes';
 import { assessOiLiquidity } from './oiLiquidity';
@@ -62,7 +63,11 @@ export interface CcSelectedContract {
 export interface CcEligibilityParams {
   deltaTarget: { min: number; max: number };
   dteTarget: { min: number; max: number };
-  minStrike: number | null; // max(stockPrice, costBasis) from ccStrikeFloor — call must sit at/above this
+  minStrike: number | null; // the stock price from ccStrikeFloor (CC-FLOOR-0001) — call must sit at/above this
+  /** CC-FLOOR-0001: the cost a strike is judged against; with a strike under it the delta must be at or under belowCostMaxDelta. */
+  costBasis?: number | null;
+  /** CC-FLOOR-0001: the "called away" ceiling for below-cost strikes; unset = the default. */
+  belowCostMaxDelta?: number | null;
   oiMin: number;
   /** Reject percent of mid (hybrid rule; $0.05 floor always applies). */
   widthPctMax: number;
@@ -89,7 +94,7 @@ export function ccOpenInterestRejection(openInterest: unknown): 'INSUFFICIENT_DA
 // CC-WHEEL-0001: the first rule that removes a leg, in the order the rules are applied. `isEligibleCcLeg` is
 // exactly "no rejection", so the exclusion report (ccExclusionFunnel.ts) can never drift from the real gate.
 export type CcLegRejection =
-  | 'NOT_CALL' | 'NO_DELTA' | 'BAD_STRIKE' | 'BAD_OI' | 'DELTA_WINDOW' | 'BELOW_FLOOR' | 'BAD_QUOTE' | 'CROSSED_QUOTE' | 'WIDTH';
+  | 'NOT_CALL' | 'NO_DELTA' | 'BAD_STRIKE' | 'BAD_OI' | 'DELTA_WINDOW' | 'BELOW_FLOOR' | 'TOO_LIKELY_CALLED' | 'BAD_QUOTE' | 'CROSSED_QUOTE' | 'WIDTH';
 
 export function ccLegRejection(leg: WheelChainLeg, dte: number, p: CcEligibilityParams): CcLegRejection | null {
   void dte;
@@ -99,12 +104,13 @@ export function ccLegRejection(leg: WheelChainLeg, dte: number, p: CcEligibility
   if (ccOpenInterestRejection(leg.openInterest) != null) return 'BAD_OI';
   if (!hasOpenInterestMarket(leg.openInterest)) return 'BAD_OI'; // LIQUIDITY-SYNC-0001: zero OI = no market
 
-  // The strike floor is checked BEFORE the delta window, so a leg that fails both is counted as below the floor:
-  // the floor is the safety rule, and the exclusion report should show how much of the chain it alone rules out.
+  // The strike floor (the stock price) is checked BEFORE the delta window, so a leg that fails both is counted as below the floor.
   if (p.minStrike != null && leg.strikePrice < p.minStrike) return 'BELOW_FLOOR';
 
   const absDelta = Math.abs(leg.delta);
   if (absDelta < p.deltaTarget.min || absDelta > p.deltaTarget.max) return 'DELTA_WINDOW';
+  // CC-FLOOR-0001: a strike under the cost is allowed only inside the called-away ceiling (ccPickRule decides, like every screen).
+  if (p.costBasis != null && evaluateCcPickRule({ strike: leg.strikePrice, delta: leg.delta, stockPrice: p.minStrike ?? leg.strikePrice, costBasis: p.costBasis, belowCostMaxDelta: p.belowCostMaxDelta }).block === 'TOO_LIKELY_CALLED') return 'TOO_LIKELY_CALLED';
 
   // TE-0007C corrective round: strict two-sided, non-crossed, finite quote —
   // replaces the old `bid <= 0 && ask <= 0` check, which accepted a
@@ -204,6 +210,8 @@ export interface CcFindParams {
   capacity: CoveredCallCapacity; // availableCoveredContracts caps quantity; never exceeded
   stockPrice: number | null;
   earningsDate?: string | null;
+  /** CC-FLOOR-0001: the "called away" ceiling for below-cost strikes (setting ccBelowCostMaxDelta); unset = the default 0.25. */
+  belowCostMaxDelta?: number | null;
 }
 
 // CC-EARNINGS-SEARCH-0002 (Ian/Paul approved) — earnings safety is now
@@ -361,6 +369,8 @@ export function findBestCoveredCall(
     deltaTarget: { min: params.rules.DELTA_MIN, max: params.rules.DELTA_MAX },
     dteTarget: { min: params.rules.DTE_MIN, max: params.rules.DTE_MAX },
     minStrike,
+    costBasis,
+    belowCostMaxDelta: params.belowCostMaxDelta,
     oiMin: params.rules.OI_MIN,
     widthPctMax: params.rules.WIDTH_PCT_MAX,
     widthCeiling: params.rules.WIDTH_CEILING,
@@ -417,7 +427,8 @@ export function buildCcGrid(
       if (leg.delta == null || !Number.isFinite(leg.delta) || !Number.isFinite(leg.strikePrice)) { left.unusableQuote += 1; continue; }
       if (!Number.isFinite(leg.bid) || !Number.isFinite(leg.ask) || !(leg.bid > 0) || !(leg.ask > 0) || leg.ask < leg.bid) { left.unusableQuote += 1; continue; }
       if (price != null && leg.strikePrice < price) { left.inTheMoney += 1; continue; }
-      if (leg.strikePrice < floorInfo.floor) { left.belowCost += 1; continue; }
+      // CC-FLOOR-0001: a strike under the cost is cut only when it is more likely to be called than the ceiling; `belowCost` counts those.
+      if (evaluateCcPickRule({ strike: leg.strikePrice, delta: leg.delta, stockPrice: price, costBasis: basis, belowCostMaxDelta: params.belowCostMaxDelta }).block === 'TOO_LIKELY_CALLED') { left.belowCost += 1; continue; }
       if (!isEarningsSafeForExpiration(params.earningsDate, expDate)) { left.earnings += 1; continue; }
       const delta = Math.abs(leg.delta);
       if (delta < GRID_MIN_DELTA || delta > GRID_MAX_DELTA) { left.farOtm += 1; continue; }
@@ -469,12 +480,14 @@ export function diagnoseCcExclusions(
     deltaTarget: { min: params.rules.DELTA_MIN, max: params.rules.DELTA_MAX },
     dteTarget: { min: params.rules.DTE_MIN, max: params.rules.DTE_MAX },
     minStrike: strikeFloor.floor,
+    costBasis: strikeFloor.floor !== null ? params.capacity.costBasis : null,
+    belowCostMaxDelta: params.belowCostMaxDelta,
     oiMin: params.rules.OI_MIN,
     widthPctMax: params.rules.WIDTH_PCT_MAX,
     widthCeiling: params.rules.WIDTH_CEILING,
   };
   const rejected: Record<CcLegRejection, number> = {
-    NOT_CALL: 0, NO_DELTA: 0, BAD_STRIKE: 0, BAD_OI: 0, DELTA_WINDOW: 0, BELOW_FLOOR: 0, BAD_QUOTE: 0, CROSSED_QUOTE: 0, WIDTH: 0,
+    NOT_CALL: 0, NO_DELTA: 0, BAD_STRIKE: 0, BAD_OI: 0, DELTA_WINDOW: 0, BELOW_FLOOR: 0, TOO_LIKELY_CALLED: 0, BAD_QUOTE: 0, CROSSED_QUOTE: 0, WIDTH: 0,
   };
   let callsTotal = 0;
   let outsideDte = 0;
@@ -507,8 +520,9 @@ export function formatCcExclusionSummary(r: CcExclusionReport, rules: CcRulesTyp
   if (r.callsTotal === 0) return 'The chain returned no calls.';
   const parts: string[] = [];
   const add = (n: number, label: string) => { if (n > 0) parts.push(`${label} ${n}`); };
-  add(r.rejected.BELOW_FLOOR, r.floor !== null ? `strike below $${r.floor.toFixed(2)} floor` : 'strike below floor');
+  add(r.rejected.BELOW_FLOOR, r.floor !== null ? `strike under the $${r.floor.toFixed(2)} stock price` : 'strike under the stock price');
   add(r.rejected.DELTA_WINDOW, `delta outside ${rules.DELTA_MIN}-${rules.DELTA_MAX}`);
+  add(r.rejected.TOO_LIKELY_CALLED, 'under your cost and too likely to be called');
   add(r.rejected.BAD_QUOTE + r.rejected.CROSSED_QUOTE, 'no usable quote');
   add(r.rejected.WIDTH, 'bid/ask too wide');
   add(r.rejected.NO_DELTA + r.rejected.BAD_STRIKE + r.rejected.BAD_OI, 'missing data');
@@ -532,8 +546,9 @@ export function formatCcHiddenNote(r: CcExclusionReport, rules: CcRulesType): st
   if (r.callsTotal === 0) return null;
   const parts: string[] = [];
   const add = (n: number, label: string) => { if (n > 0) parts.push(`${n} ${label}`); };
-  add(r.rejected.BELOW_FLOOR, r.floor !== null ? `with strike below the $${r.floor.toFixed(2)} floor` : 'with strike below the floor');
+  add(r.rejected.BELOW_FLOOR, r.floor !== null ? `with strike under the $${r.floor.toFixed(2)} stock price` : 'with strike under the stock price');
   add(r.rejected.DELTA_WINDOW, `with delta outside ${rules.DELTA_MIN}-${rules.DELTA_MAX}`);
+  add(r.rejected.TOO_LIKELY_CALLED, 'under your cost and too likely to be called');
   add(r.rejected.WIDTH, 'with a bid/ask too wide');
   add(r.rejected.BAD_QUOTE + r.rejected.CROSSED_QUOTE, 'with no usable quote');
   add(r.rejected.NO_DELTA + r.rejected.BAD_STRIKE + r.rejected.BAD_OI, 'with missing data or no open interest');
@@ -614,6 +629,8 @@ export function findAllCoveredCalls(
     deltaTarget: { min: params.rules.DELTA_MIN, max: params.rules.DELTA_MAX },
     dteTarget: { min: params.rules.DTE_MIN, max: params.rules.DTE_MAX },
     minStrike,
+    costBasis,
+    belowCostMaxDelta: params.belowCostMaxDelta,
     oiMin: params.rules.OI_MIN,
     widthPctMax: params.rules.WIDTH_PCT_MAX,
     widthCeiling: params.rules.WIDTH_CEILING,

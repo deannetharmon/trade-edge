@@ -1,11 +1,11 @@
 // lib/scans/ccStrikeFloor.ts
-// CC-WHEEL-0001 S1 -- the one covered-call strike floor.
+// CC-WHEEL-0001 S1 / CC-FLOOR-0001 -- the covered-call strike floor.
 //
-// A covered call may never be offered at a strike below max(stock price, cost
-// basis). CC-PMCC-GUIDANCE-0001 R1: there is no opt-in and no switch for this. The floor needs BOTH numbers. When either is missing the floor is
-// unknown and the caller must return no candidates (fail closed); it must never
-// fall back to the one number it has, because that would offer a strike that
-// locks in a loss against a basis nobody checked.
+// A covered call may never be offered in the money: the floor is the stock price. CC-FLOOR-0001 removed the cost-basis
+// part of the floor (it was max(stock price, cost basis)); a below-cost strike is now judged by the called-away ceiling
+// in ccPickRule.ts. The check still needs BOTH numbers: with the stock price or the cost basis missing the floor is
+// unknown and the caller must return no candidates (fail closed), because without a basis there is no loss figure to
+// show for a below-cost call.
 
 export type CcStrikeFloorMissing = 'NO_COST_BASIS' | 'NO_STOCK_PRICE';
 
@@ -23,7 +23,7 @@ export function ccStrikeFloor(
 ): CcStrikeFloor {
   if (!isPositive(stockPrice)) return { floor: null, missing: 'NO_STOCK_PRICE' };
   if (!isPositive(costBasis)) return { floor: null, missing: 'NO_COST_BASIS' };
-  return { floor: Math.max(stockPrice, costBasis), missing: null };
+  return { floor: stockPrice, missing: null };
 }
 
 export function ccStrikeFloorMessage(missing: CcStrikeFloorMissing): string {

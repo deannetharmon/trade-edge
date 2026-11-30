@@ -1,11 +1,13 @@
 // lib/scans/__tests__/ccStrikeFloor.test.ts
-// CC-WHEEL-0001 S1 -- the shared covered-call strike floor.
+// CC-WHEEL-0001 S1 / CC-FLOOR-0001 -- the shared covered-call strike floor. CC-FLOOR-0001 reversed R1: the floor is the stock
+// price (no in-the-money call); a strike under the cost is judged by the called-away ceiling (ccPickRule.test.ts). The
+// fail-closed check on a missing price or basis stays.
 import { describe, it, expect } from 'vitest';
 import { ccStrikeFloor, ccStrikeFloorMessage } from '../ccStrikeFloor';
 
 describe('ccStrikeFloor', () => {
-  it('is the higher of stock price and cost basis', () => {
-    expect(ccStrikeFloor(62.85, 82)).toEqual({ floor: 82, missing: null });
+  it('is the stock price, whatever the cost basis (CC-FLOOR-0001 replaced max(price, basis))', () => {
+    expect(ccStrikeFloor(62.85, 82)).toEqual({ floor: 62.85, missing: null });
     expect(ccStrikeFloor(100, 90)).toEqual({ floor: 100, missing: null });
   });
   it('an unknown cost basis fails closed, never falls back to the price', () => {
@@ -27,10 +29,10 @@ describe('ccStrikeFloor', () => {
     expect(ccStrikeFloorMessage('NO_STOCK_PRICE')).toMatch(/stock price unavailable/i);
   });
 
-  it('R1: there is no opt-in; the floor is always the higher of price and basis, and a basis must be known', () => {
-    expect(ccStrikeFloor(62.85, 82)).toEqual({ floor: 82, missing: null });
-    expect(ccStrikeFloor(62.85, null)).toEqual({ floor: null, missing: 'NO_COST_BASIS' });
-    expect(ccStrikeFloor(null, 82)).toEqual({ floor: null, missing: 'NO_STOCK_PRICE' });
+  it('CC-FLOOR-0001: underwater shares have a floor at the price, but a basis must still be known', () => {
+    expect(ccStrikeFloor(13.29, 28)).toEqual({ floor: 13.29, missing: null });
+    expect(ccStrikeFloor(13.29, null)).toEqual({ floor: null, missing: 'NO_COST_BASIS' });
+    expect(ccStrikeFloor(null, 28)).toEqual({ floor: null, missing: 'NO_STOCK_PRICE' });
     expect(ccStrikeFloor(90, 82).floor).toBe(90);
   });
 });

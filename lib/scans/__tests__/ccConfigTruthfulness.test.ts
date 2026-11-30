@@ -105,16 +105,21 @@ describe('max bid/ask width is a hybrid percent-of-mid rule with a dollar ceilin
   });
 });
 
-describe('minimum strike is fixed: at or above the stock price, and above cost basis when known', () => {
+describe('minimum strike is fixed: at or above the stock price; under the cost basis only inside the called-away ceiling (CC-FLOOR-0001)', () => {
   it('never offers an in-the-money call, and an at-the-money strike is allowed', () => {
     const chain = chainOf([{ dte: 30, calls: [good(95), good(100)] }]);
     expect(find(chain)?.shortStrike).toBe(100);
   });
 
-  it('never offers a call below a known cost basis, even when it is above the stock price', () => {
-    const chain = chainOf([{ dte: 30, calls: [good(105), good(112)] }]);
+  it('CC-FLOOR-0001: a call under a known cost basis is offered only when its delta is within the ceiling', () => {
     const highBasis = computeCoveredCallCapacity(500, 0, 0, 110);
-    expect(find(chain, { capacity: highBasis })?.shortStrike).toBe(112);
+    const over = chainOf([{ dte: 30, calls: [good(105, { delta: 0.28 }), good(112)] }]);       // $105 is under the $110 cost and .28 > .25
+    expect(find(over, { capacity: highBasis })?.shortStrike).toBe(112);
+    const inside = chainOf([{ dte: 30, calls: [good(105, { delta: 0.24 }), good(112, { delta: 0.2 })] }]);
+    expect(find(inside, { capacity: highBasis, belowCostMaxDelta: 0.25 })?.shortStrike).toBeDefined();
+    const only105 = chainOf([{ dte: 30, calls: [good(105, { delta: 0.25 })] }]);
+    expect(find(only105, { capacity: highBasis })?.shortStrike).toBe(105);                     // delta exactly at the ceiling is offered
+    expect(find(only105, { capacity: highBasis, belowCostMaxDelta: 0.2 })).toBeNull();         // a tighter setting removes it
   });
 
   it('with an unknown cost basis, nothing is offered (fail closed, CC-WHEEL-0001 S1)', () => {

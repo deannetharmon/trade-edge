@@ -52,7 +52,8 @@ describe('lifecycle tags say what the engine does', () => {
     open();
     expect(criterion('earnings')).toHaveTextContent(/only calls expiring at least 10 days before earnings qualify/);
     expect(criterion('earnings')).not.toHaveTextContent(/Later expirations still qualify/);
-    expect(criterion('minStrike')).toHaveTextContent(/at or above your cost basis when it is known/);
+    // CC-FLOOR-0001: the strike floor is the stock price; a strike under the cost is limited by the called-away ceiling.
+    expect(criterion('minStrike')).toHaveTextContent(/under your cost basis is offered only when its called-away chance/);
   });
 });
 
@@ -103,7 +104,7 @@ describe('the Always applied strip names every fixed rule and keeps its full tex
   it('lists the four fixed rules by name, each with its tooltip and no input', () => {
     open();
     const strip = screen.getByRole('region', { name: 'Always applied' });
-    for (const name of ['Strike ≥ price and cost basis', 'Two-sided quote', 'Earnings buffer · 10 days', 'Shares only']) expect(within(strip).getByText(name)).toBeInTheDocument();
+    for (const name of ['Strike ≥ price', 'Two-sided quote', 'Earnings buffer · 10 days', 'Shares only']) expect(within(strip).getByText(name)).toBeInTheDocument();
     expect(within(strip).getAllByRole('tooltip')).toHaveLength(4);
     expect(within(strip).queryAllByRole('textbox')).toHaveLength(0);
     expect(criterion('capacity')).toHaveTextContent(/A position with none is skipped/);

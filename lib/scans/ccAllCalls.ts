@@ -12,8 +12,11 @@ import { CC_GAP_FLOOR_DOLLARS } from './covered-call-finder';
 import { evaluateHybridSpread } from './hybridSpread';
 import { ccEffectiveMinPay, ccPopPct, ccPriceGapPct } from './ccGuidance';
 import { computeCcLotLoss, ccLotLossLine, type CcLot } from './ccLotLoss';
+import { evaluateCcPickRule } from './ccPickRule';
 
-export type CcAllReason = 'below_cost' | 'in_the_money' | 'wide' | 'pays_under' | 'no_quote';
+// CC-FLOOR-0001: `reasons` holds only what BLOCKS a pick. Below your cost is a tag on the row (`belowCost`), not a block;
+// a below-cost call blocks only as `too_likely_called` (delta over the called-away ceiling).
+export type CcAllReason = 'in_the_money' | 'too_likely_called' | 'no_delta' | 'wide' | 'pays_under' | 'no_quote';
 
 /** Price gap colour: green under 5% of the mid, yellow up to the allowed limit, red when it breaks the rule. Null with no quote. */
 export type CcGapTone = 'green' | 'yellow' | 'red';
@@ -24,8 +27,12 @@ export function gapTone(row: Pick<CcAllRow, 'gapCents' | 'reasons' | 'bid' | 'as
   return pct !== null && pct < 5 ? 'green' : 'yellow';
 }
 
+/** The tag chip for a call under your cost (not a reason). */
+export const CC_BELOW_COST_TEXT = 'Below your cost';
+
 export const CC_ALL_REASON_TEXT: Record<CcAllReason, string> = {
-  below_cost: 'Below your cost',
+  too_likely_called: 'Too likely to be called',
+  no_delta: 'No delta',
   in_the_money: 'Under the stock price',
   wide: 'Price gap too big',
   pays_under: 'Pays under',
@@ -53,7 +60,10 @@ export interface CcAllRow {
   gapCents: number | null;
   /** Open interest as given; shown as its own column, not a reason (Dean, 2026-11-27). */
   openInterest: number | null;
+  /** What blocks a pick; empty = a pick. */
   reasons: CcAllReason[];
+  /** CC-FLOOR-0001: the strike is under the cost. A tag, never a block on its own. False when the cost is unknown. */
+  belowCost: boolean;
   isPick: boolean;
   /** The plain-words line for a below-cost row (CC-LOTS-0001), when the lots are proven. */
   lotLossLine: string | null;
@@ -68,6 +78,8 @@ export interface CcAllInput {
   lots: ReadonlyArray<CcLot> | null;
   /** The minimum-pay chip from the scan. */
   minPayChip: number;
+  /** CC-FLOOR-0001: the called-away ceiling for below-cost strikes (setting ccBelowCostMaxDelta); unset = the default 0.25. */
+  belowCostMaxDelta?: number | null;
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -82,15 +94,20 @@ export function buildCcAllRows(i: CcAllInput): CcAllRow[] {
     const collect = mid === null ? null : cents(mid * 100);
     const wide = twoSided && evaluateHybridSpread(r.bid as number, r.ask as number, { rejectPct: DEFAULT_CC_RULES.WIDTH_PCT_MAX, warnPct: 5, ceiling: DEFAULT_CC_RULES.WIDTH_CEILING, floorDollars: CC_GAP_FLOOR_DOLLARS }).reject;
     const reasons: CcAllReason[] = [];
-    if (i.floorBasis !== null && r.strike < i.floorBasis) reasons.push('below_cost');
-    if (i.stockPrice !== null && r.strike < i.stockPrice) reasons.push('in_the_money');
+    // One rule for every screen (ccPickRule). A missing stock price or cost cannot make a pick, but it is not a row reason here:
+    // the screen already says so once (no cost basis), so only the strike and delta rules tag rows.
+    const rule = evaluateCcPickRule({ strike: r.strike, delta: r.delta, stockPrice: i.stockPrice, costBasis: i.floorBasis, belowCostMaxDelta: i.belowCostMaxDelta });
+    const belowCost = rule.belowCost === true;
+    if (rule.block === 'IN_THE_MONEY') reasons.push('in_the_money');
+    if (rule.block === 'NO_DELTA') reasons.push('no_delta'); // fail closed: a call with no delta is never a pick
+    if (rule.block === 'TOO_LIKELY_CALLED') reasons.push('too_likely_called');
     if (!twoSided) reasons.push('no_quote');
     else if (wide) reasons.push('wide');
     // A wide row is judged on its bid, like the scan's grid: the middle price is not real there.
     const payTotal = wide ? cents((r.bid as number) * 100) : collect;
     if (twoSided && payTotal !== null && payTotal < minPay) reasons.push('pays_under');
     let lotLossLine: string | null = null;
-    if (reasons.includes('below_cost') && i.lots && mid !== null) {
+    if (belowCost && i.lots && mid !== null) {
       const l = computeCcLotLoss({ lots: i.lots, strike: r.strike, premiumPerShare: mid, contracts: 1 });
       lotLossLine = l ? ccLotLossLine(l) : null;
     }
@@ -102,23 +119,24 @@ export function buildCcAllRows(i: CcAllInput): CcAllRow[] {
       popPct: r.delta === null ? null : ccPopPct(r.delta),
       gapCents: twoSided ? Math.round(((r.ask as number) - (r.bid as number)) * 100) : null,
       openInterest: typeof r.openInterest === 'number' ? r.openInterest : null,
-      reasons, isPick: reasons.length === 0, lotLossLine,
+      reasons, belowCost, isPick: reasons.length === 0, lotLossLine,
     });
   }
   return out.sort((a, b) => a.strike - b.strike);
 }
 
-/** True when every row carries the below-cost reason: the screen then says it once at the top instead of on every row. */
+/** True when every row is under your cost: the screen then says it once at the top instead of on every row. */
 export function allBelowCost(rows: ReadonlyArray<CcAllRow>): boolean {
-  return rows.length > 0 && rows.every(r => r.reasons.includes('below_cost'));
+  return rows.length > 0 && rows.every(r => r.belowCost);
 }
 
-/** The chips a row shows. When allBelowCost the shared reason is dropped from the rows (it is in the top band). */
+/** The chips a row shows: the below-cost tag first, then what blocks it. When allBelowCost the shared tag is dropped from the rows. */
 export function rowChips(row: CcAllRow, minPayChip: number, dropBelowCost: boolean): string[] {
   // The price gap is shown by its colour in its own column, so it gets no chip.
-  return row.reasons
-    .filter(x => x !== 'wide' && !(dropBelowCost && x === 'below_cost'))
+  const chips = row.reasons
+    .filter(x => x !== 'wide')
     .map(x => (x === 'pays_under' ? `Pays under $${ccEffectiveMinPay(minPayChip)}` : CC_ALL_REASON_TEXT[x]));
+  return row.belowCost && !dropBelowCost ? [CC_BELOW_COST_TEXT, ...chips] : chips;
 }
 
 /** Balanced goal (CC_GOALS.balanced): keep-shares chance 65 to 80%. The balanced pick is the PICK closest to the middle of that. */

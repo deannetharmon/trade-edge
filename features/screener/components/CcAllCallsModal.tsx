@@ -224,7 +224,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
           <p data-testid="cc-all-calls-balanced" className={`rounded-lg border px-3 py-2 text-sm ${balancedRow ? 'border-emerald-400 text-emerald-200' : 'border-neutral-700 text-neutral-300'}`}>
             {balancedRow
               ? `Balanced pick · ${ccStrikeLabel(balancedRow.strike)} · ${usd(balancedRow.timeValue ?? 0)} time value per contract · ${calledAwayEstimate(balancedRow.delta)} estimated called-away chance at expiration`
-              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with an estimated ${100 - CC_BALANCED_POP.hi}–${100 - CC_BALANCED_POP.lo}% chance of being called away.`}`}
+              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none is inside your called-away ceiling and your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with an estimated ${100 - CC_BALANCED_POP.hi}–${100 - CC_BALANCED_POP.lo}% chance of being called away.`}`}
           </p>
         )}
         {ready && underCount > 0 && (
@@ -266,7 +266,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
                   </button>
                   {open && (
                     <div className="mt-1 space-y-2 rounded-lg border border-cyan-400 bg-cyan-950/40 px-4 py-3 text-sm" data-testid={`cc-all-detail-${r.strike}`}>
-                      <p>{r.isPick ? 'This call passes your rules.' : `Not a pick: ${r.reasons.map(x => x === 'pays_under' ? `pays under $${Math.max(minPay, 10)}` : x === 'below_cost' ? `the ${ccStrikeLabel(r.strike)} strike is below your cost` : x === 'in_the_money' ? 'the strike is under the stock price' : x === 'wide' ? 'the price gap is too big' : 'no quote').join(', ')}.`}</p>
+                      <p>{r.isPick ? 'This call passes your rules.' : `Not a pick: ${r.reasons.map(x => x === 'pays_under' ? `pays under $${Math.max(minPay, 10)}` : x === 'too_likely_called' ? `the ${ccStrikeLabel(r.strike)} strike is below your cost and too likely to be called` : x === 'in_the_money' ? 'the strike is under the stock price' : x === 'wide' ? 'the price gap is too big' : x === 'no_delta' ? 'the broker gave no delta' : 'no quote').join(', ')}.`}</p>
                       {r.lotLossLine && <p className="text-red-300" data-testid={`cc-all-lotloss-${r.strike}`}>{r.lotLossLine}</p>}
                       {r.isPick && canOrder && <button type="button" onClick={() => startOrder(r)} data-testid={`cc-all-order-${r.strike}`} className="rounded-lg border border-cyan-400 px-4 py-2 text-sm font-bold text-cyan-300">Review order</button>}
                       {r.isPick && !canOrder && <p className="text-xs text-neutral-400">{waiting ? 'Order is off until the RSI wait is over.' : 'Order is off without a cost basis.'}</p>}

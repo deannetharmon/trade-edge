@@ -1,5 +1,5 @@
 // lib/scans/__tests__/ccGrid.test.ts
-// CC-WHEEL-0001 S4 -- grid cell math, safety exclusions, goal highlighting and R1 (no strike below the cost basis is ever in the grid).
+// CC-WHEEL-0001 S4 -- grid cell math, safety exclusions, goal highlighting and CC-FLOOR-0001 (a strike under the cost is in the grid only inside the called-away ceiling).
 import { describe, it, expect } from 'vitest';
 import { buildCcGrid } from '../covered-call-finder';
 import { computeCoveredCallCapacity } from '../covered-call-capacity';
@@ -39,11 +39,21 @@ describe('buildCcGrid', () => {
     expect(grid.left.farOtm).toBe(1);       // delta .01
     expect(grid.left.unusableQuote).toBe(1); // bid 0
   });
-  it('R1: the floor is the higher of price and basis, and a strike below it is left out and counted', () => {
-    expect(grid.floor).toBe(82);
-    expect(grid.cells.every(c => c.strike >= 82)).toBe(true);
-    expect(grid.cells.find(c => c.strike === 65)).toBeUndefined();
-    expect(grid.left.belowCost).toBe(1);   // the $65 call
+  it('CC-FLOOR-0001: the floor is the stock price; a strike under the cost stays when its delta is inside the ceiling', () => {
+    expect(grid.floor).toBe(62.85);
+    expect(grid.cells.every(c => c.strike >= 62.85)).toBe(true);
+    const c65 = grid.cells.find(c => c.strike === 65)!;            // $65 is under the $82 basis, delta .15 <= the .25 default ceiling
+    expect(c65).toBeDefined();
+    expect(c65.calledAwayTotal).toBeLessThan(0);                    // the loss if called is carried on the cell, not hidden
+    expect(grid.left.belowCost).toBe(0);
+  });
+  it('CC-FLOOR-0001: a below-cost strike over the ceiling is left out and counted; delta exactly at the ceiling stays', () => {
+    const tight = buildCcGrid(chain, { rules: RULES, capacity, stockPrice: 62.85, belowCostMaxDelta: 0.10 });
+    expect(tight.cells.find(c => c.strike === 65)).toBeUndefined(); // .15 > .10
+    expect(tight.left.belowCost).toBe(1);
+    const exact = buildCcGrid(chain, { rules: RULES, capacity, stockPrice: 62.85, belowCostMaxDelta: 0.15 });
+    expect(exact.cells.find(c => c.strike === 65)).toBeDefined();   // .15 is at the ceiling
+    expect(exact.left.belowCost).toBe(0);
   });
   it('called-away and not-called math at an $82 basis, 2 contracts', () => {
     const c = grid.cells.find(x => x.strike === 84 && x.dte >= 29)!; // mid 1.10
@@ -67,9 +77,9 @@ describe('buildCcGrid', () => {
 const base = { allExpirations: false, selected: null, extraAbove: 0, extraBelow: 0 };
 
 describe('selectCcGridWindow', () => {
-  it('shows only strikes at or above the cost basis, highest first', () => {
+  it('shows only strikes at or above the stock price, highest first', () => {
     const v = selectCcGridWindow(grid, 'balanced', base);
-    expect(v.strikes.every(k => k >= 82)).toBe(true);
+    expect(v.strikes.every(k => k >= 62.85)).toBe(true);
     expect(v.strikes).toEqual([...v.strikes].sort((a, b) => b - a));
   });
   it('the goal picks the starting trade: in-goal cells first', () => {

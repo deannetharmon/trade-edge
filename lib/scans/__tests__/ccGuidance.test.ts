@@ -77,6 +77,11 @@ describe('XYZ qualified card', () => {
     expect(v.why[2]).toBe('Yield: 2.0% in 25 days, about 29% a year.');
     expect(v.canReview).toBe(true); expect(v.tag).toBeNull();
   });
+  it('CC-FLOOR-0001: a below-cost cell says "a loss", not "a gain"', () => {
+    const c45 = cell({ strike: 45, delta: 0.2, bid: 0.9, ask: 0.92, } as never);
+    const v = buildCcCardView({ grid: xyz([c45]), cell: c45, minPay: 25, symbol: 'XYZ' });
+    expect(v.why[0]).toBe('If called: shares sold at $45, a loss of $438 on your $48.10 cost, including the $182 you collect.');
+  });
   it('$58C wide: about $60 at the bid, price gap 59%, not a pick, Review order off', () => {
     const v = buildCcCardView({ grid: g, cell: c58, minPay: 25, symbol: 'XYZ' });
     expect(v.verdict).toBe('wide');
@@ -139,7 +144,7 @@ describe('Small & safe (ABC: price 40, basis 36.50, 1 contract, minimum $25)', (
     expect(v.verdict).toBe('small_safe');
     expect(v.tag).toBe('SMALL & SAFE');
     expect(v.headline).toBe('Sell 1 $43C · Exp Nov 23');
-    expect(v.note).toBe('Nothing pays $25. Best call with POP 90%+ above your cost.');
+    expect(v.note).toBe('Nothing pays $25. Best call with POP 90%+.');
     expect(v.collect.big).toBe('$14'); expect(v.collect.sub).toBe('bid $0.14 · mid $0.14 · ask $0.15');
     expect(v.keep.big).toBe('POP 93%'); expect(v.keep.sub).toBe('called only if ABC rises 7.5%, to $43');
     expect(v.fill.big).toBe('OK'); expect(v.fill.sub).toBe('price gap 1¢ (6.9%) · expect about $14');

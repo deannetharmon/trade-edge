@@ -17,7 +17,7 @@ function isoDate(daysOut: number): string {
 function report(overrides: Partial<CcExclusionReport> = {}): CcExclusionReport {
   return {
     floor: 50, callsTotal: 40, outsideDte: 10, inWindow: 30,
-    rejected: { NOT_CALL: 0, NO_DELTA: 0, BAD_STRIKE: 0, BAD_OI: 0, DELTA_WINDOW: 0, BELOW_FLOOR: 0, BAD_QUOTE: 0, CROSSED_QUOTE: 0, WIDTH: 0 },
+    rejected: { NOT_CALL: 0, NO_DELTA: 0, BAD_STRIKE: 0, BAD_OI: 0, DELTA_WINDOW: 0, BELOW_FLOOR: 0, TOO_LIKELY_CALLED: 0, BAD_QUOTE: 0, CROSSED_QUOTE: 0, WIDTH: 0 },
     eligible: 30, removedByEarnings: 0, bestDeltaAtFloor: null,
     ...overrides,
   };
@@ -34,12 +34,14 @@ describe('formatCcHiddenNote', () => {
 
   it('names each rule that removed calls, with counts and the DTE range that was fetched', () => {
     const r = report({
-      rejected: { NOT_CALL: 0, NO_DELTA: 1, BAD_STRIKE: 0, BAD_OI: 2, DELTA_WINDOW: 12, BELOW_FLOOR: 5, BAD_QUOTE: 3, CROSSED_QUOTE: 1, WIDTH: 4 },
+      rejected: { NOT_CALL: 0, NO_DELTA: 1, BAD_STRIKE: 0, BAD_OI: 2, DELTA_WINDOW: 12, BELOW_FLOOR: 5, TOO_LIKELY_CALLED: 2, BAD_QUOTE: 3, CROSSED_QUOTE: 1, WIDTH: 4 },
       removedByEarnings: 6,
     });
     const note = formatCcHiddenNote(r, RULES)!;
     expect(note).toContain('DTE 21-45');
-    expect(note).toContain('5 with strike below the $50.00 floor');
+    // CC-FLOOR-0001: the floor is the stock price now; a strike under the cost is counted by the called-away ceiling.
+    expect(note).toContain('5 with strike under the $50.00 stock price');
+    expect(note).toContain('2 under your cost and too likely to be called');
     expect(note).toContain('12 with delta outside 0.2-0.35');
     expect(note).toContain('4 with a bid/ask too wide');
     expect(note).toContain('4 with no usable quote');
@@ -48,7 +50,7 @@ describe('formatCcHiddenNote', () => {
   });
 
   it('uses the same counts as the empty-result summary, so the two never disagree', () => {
-    const r = report({ rejected: { NOT_CALL: 0, NO_DELTA: 0, BAD_STRIKE: 0, BAD_OI: 0, DELTA_WINDOW: 7, BELOW_FLOOR: 0, BAD_QUOTE: 0, CROSSED_QUOTE: 0, WIDTH: 2 }, eligible: 21 });
+    const r = report({ rejected: { NOT_CALL: 0, NO_DELTA: 0, BAD_STRIKE: 0, BAD_OI: 0, DELTA_WINDOW: 7, BELOW_FLOOR: 0, TOO_LIKELY_CALLED: 0, BAD_QUOTE: 0, CROSSED_QUOTE: 0, WIDTH: 2 }, eligible: 21 });
     expect(formatCcExclusionSummary(r, RULES)).toContain('delta outside 0.2-0.35 7');
     expect(formatCcExclusionSummary(r, RULES)).toContain('bid/ask too wide 2');
     const note = formatCcHiddenNote(r, RULES)!;

@@ -80,7 +80,7 @@ describe('receipts are built from the registry', () => {
     const groups = byKey(buildCcReceipt(values()));
     expect(groups.search.items).toEqual(['21–45 DTE', 'POP 65–80%', 'width ≤ 10% of mid (min $0.01)', 'cap $0.50']);
     expect(groups.search.label).toContain('rescan to change');
-    expect(groups.always.items).toEqual(['strike ≥ stock price and your cost basis', 'two-sided quotes', 'expires 10+ days before earnings']);
+    expect(groups.always.items).toEqual(['strike ≥ stock price (under cost: called-away chance within your ceiling)', 'two-sided quotes', 'expires 10+ days before earnings']);
     expect(groups.advisory.items).toEqual(['OI 100']);
     expect(groups.adjustable.items).toEqual(['POP · OTM · IVR · Call OI chips · sort']);
     expect(groups.capacity.items).toEqual(['3 positions selected · up to 7 contracts']);

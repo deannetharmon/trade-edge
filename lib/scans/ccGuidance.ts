@@ -9,8 +9,8 @@
 //   Price gap = (ask - bid) / mid. Fails the hybrid rule at max($0.01, 10% of mid) for covered calls or over $0.50 (see hybridSpread.ts).
 //   Fill label: Good (gap under 5%), OK (5 to 10%, expect a few cents less), Price gap too big (fails the rule; never a pick).
 //   A call is a pick only when it is not wide and pays at least Dean's minimum (his chip, never below CC_HARD_MIN_PAY).
-//   "Small & safe" is offered only when no call is a pick: the highest-paying call that is not wide, sits at or above the
-//   cost basis (the grid never holds a strike below it) and has POP of CC_SMALL_SAFE_MIN_POP or more.
+//   "Small & safe" is offered only when no call is a pick: the highest-paying call that is not wide and has POP of
+//   CC_SMALL_SAFE_MIN_POP or more (CC-FLOOR-0001: POP 90% is delta 0.10, far inside the called-away ceiling, so no cost condition).
 
 import type { CcGrid, CcGridCell } from './ccGridTypes';
 import { ccCellNumbers, ccStockMovePct, CC_GOALS, type CcGoal } from './ccGridView';
@@ -73,7 +73,7 @@ export function ccExpectedFill(grid: CcGrid, cell: CcGridCell): { low: number; h
 
 /**
  * "Total if called" for the outside-view table: the premium you collect plus what the shares gain (strike minus cost basis),
- * e.g. "+$263 ($253 on the shares + $10 collected)". Every strike in that table is at or above basis, so the shares part is not a loss.
+ * e.g. "+$263 ($253 on the shares + $10 collected)". CC-FLOOR-0001: a strike under the basis shows a negative shares part.
  * Null basis -> a dash, never a guess.
  */
 export function ccIfCalledLabel(grid: CcGrid, cell: Pick<CcGridCell, 'strike'>, premiumTotal: number): string {
@@ -216,7 +216,7 @@ export function buildCcCardView(i: CcCardViewInput): CcCardView {
 
   let note: string | null = null;
   if (verdict === 'small_safe') {
-    note = i.autoSmallSafe ? `Nothing pays ${minLabel}. Best call with POP ${CC_SMALL_SAFE_MIN_POP}%+ above your cost.` : `Pays under ${minPhrase}. POP ${CC_SMALL_SAFE_MIN_POP}%+ and above your cost.`;
+    note = i.autoSmallSafe ? `Nothing pays ${minLabel}. Best call with POP ${CC_SMALL_SAFE_MIN_POP}%+.` : `Pays under ${minPhrase}. POP ${CC_SMALL_SAFE_MIN_POP}%+.`;
   } else if (verdict === 'low_pay') {
     note = `Pays ${dollars(n.premiumTotal)}, under ${minPhrase}.`;
   }
@@ -249,7 +249,7 @@ export function buildCcCardView(i: CcCardViewInput): CcCardView {
 
   const why: string[] = [];
   if (n.calledAwayTotal !== null && grid.basis !== null) {
-    why.push(`If called: shares sold at ${price(cell.strike)}, a gain of ${dollars(n.calledAwayTotal)} on your ${price(grid.basis)} cost, including the ${dollars(n.premiumTotal)} you collect.`);
+    why.push(`If called: shares sold at ${price(cell.strike)}, ${n.calledAwayTotal < 0 ? 'a loss' : 'a gain'} of ${dollars(Math.abs(n.calledAwayTotal))} on your ${price(grid.basis)} cost, including the ${dollars(n.premiumTotal)} you collect.`);
     if (n.notCalledBasis !== null) why.push(`If not called: you keep the ${dollars(n.premiumTotal)} and your cost drops to $${n.notCalledBasis.toFixed(2)} a share.`);
   }
   const period = ccPeriodYieldPct(n.premiumPerShare, grid.stockPrice);

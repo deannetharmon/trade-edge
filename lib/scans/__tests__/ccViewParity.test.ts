@@ -101,14 +101,15 @@ describe('parity: pool + view picks the same call as a scan with those rules', (
     expect(at(ccViewWith(DEFAULT_CC_VIEW, { widthPctMax: 15 }))?.shortStrike).toBe(108);
   });
 
-  it('4. strike floor: underwater stock, no chip can offer a call below the cost basis', () => {
+  it('4. CC-FLOOR-0001: underwater stock, a call below the cost is offered only inside the called-away ceiling, and every view agrees', () => {
     const c = chain({ [e]: [leg(e, 105, 0.30, 1.5, 1.6), leg(e, 118, 0.22, 0.5, 0.55), leg(e, 122, 0.18, 0.30, 0.33), leg(e, 130, 0.06, 0.10, 0.12)] });
-    const { pool, cap } = expectParity('below floor', c, 100, 120);
+    const { pool, cap } = expectParity('below cost', c, 100, 120);
     const strikes = Object.values(pool.chains).flat().map(l => l.strikePrice);
-    expect(Math.min(...strikes)).toBeGreaterThanOrEqual(120);
+    expect(Math.min(...strikes)).toBeGreaterThanOrEqual(100);  // the pool floor is the stock price now; the ceiling is applied per pick so a setting change needs no rescan
     for (const [, view] of VIEWS) {
       const pick = findBestCoveredCallWithFallback(pool, { rules: ccViewRules(BASE, view), capacity: cap, stockPrice: 100 });
-      if (pick) expect(pick.shortStrike).toBeGreaterThanOrEqual(120);
+      if (pick && pick.shortStrike < 120) expect(Math.abs(pick.shortDelta)).toBeLessThanOrEqual(0.25 + 1e-9);
+      if (pick) expect(pick.shortStrike).not.toBe(105); // delta .30 is over the .25 ceiling
     }
   });
 
@@ -135,7 +136,7 @@ describe('parity: pool + view picks the same call as a scan with those rules', (
 });
 
 describe('At the money preset', () => {
-  it('is delta .45-.55 and picks the call nearest .50, never below the strike floor', () => {
+  it('is delta .45-.55 and picks the call nearest .50, never in the money', () => {
     const e = expIn(30);
     const c = chain({ [e]: [leg(e, 100, 0.52, 3.9, 4.0), leg(e, 104, 0.38, 2.4, 2.5), leg(e, 108, 0.28, 1.2, 1.3)] });
     const pool = buildCcPool(c, { dteMin: 21, dteMax: 45, stockPrice: 100, costBasis: 90 });
@@ -143,9 +144,9 @@ describe('At the money preset', () => {
     expect(view).toMatchObject({ preset: 'atm', deltaMin: 0.45, deltaMax: 0.55 });
     expect(detectCcPreset(view)).toBe('atm');
     expect(findBestCoveredCallWithFallback(pool, { rules: ccViewRules(BASE, view), capacity: capacity(90), stockPrice: 100 })?.shortStrike).toBe(100);
-    // Underwater (basis 120): the floor removes the at-the-money call, so no chip can offer a loss-locking strike.
+    // Underwater (basis 120), CC-FLOOR-0001: the at-the-money call is under the cost and its delta (.52) is over the .25 ceiling, so it is not offered.
     const under = buildCcPool(c, { dteMin: 21, dteMax: 45, stockPrice: 100, costBasis: 120 });
-    expect(Object.keys(under.chains)).toHaveLength(0);
+    expect(findBestCoveredCallWithFallback(under, { rules: ccViewRules(BASE, view), capacity: capacity(120), stockPrice: 100 })).toBeNull();
   });
 });
 

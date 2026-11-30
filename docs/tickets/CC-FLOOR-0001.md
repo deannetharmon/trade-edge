@@ -1,6 +1,7 @@
 # CC-FLOOR-0001 -- Replace the hard "never below cost" floor with a called-away ceiling (draft v1, 2026-11-30)
 
-Status: DRAFT v1 for review. Not built. Reverses CC-PMCC-GUIDANCE-0001 R1 ("no strike below cost; no opt-in, no switch"), which Dean approved 2026-11-16.
+Status (2026-11-30): approved at defaults (ceiling 0.25 by delta, flat, no depth scaling; Dean "go"). Slice A (engine) built; B (screen copy, after Diane's mock) and C (settings control) open. Until C ships every screen uses the 0.25 default.
+Was: DRAFT v1 for review. Not built. Reverses CC-PMCC-GUIDANCE-0001 R1 ("no strike below cost; no opt-in, no switch"), which Dean approved 2026-11-16.
 Reason (Dean, 2026-11-30): on shares under water every call below cost loses money if called, so the floor removes the whole strategy for exactly the stocks that need income. GGLL: 100 shares, basis $28.00, stock about $13.29, Dec 11, RSI 36 -> zero picks, "Below your cost" on every row.
 
 ## Team positions (2026-11-30)
