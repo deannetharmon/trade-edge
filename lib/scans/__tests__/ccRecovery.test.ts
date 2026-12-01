@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCcAllRows, type CcAllRow } from '../ccAllCalls';
-import { calledOneIn, oldestLot, recoveryCandidates, recoveryChart, recoveryGap, weeksToCover } from '../ccRecovery';
+import { oldestLot, recoveryCandidates, recoveryChart, recoveryGap, weeksToCover } from '../ccRecovery';
 import type { ChainRow } from '@/lib/tradeLookup/lookupTypes';
 
 const lots = [{ shares: 100, price: 75.5, day: '2026-11-04' }, { shares: 100, price: 82, day: '2026-01-05' }];
@@ -57,13 +57,7 @@ describe('recoveryCandidates', () => {
   });
 });
 
-describe('calledOneIn / weeksToCover', () => {
-  it('turns a delta into a plain "1 in N"', () => {
-    expect(calledOneIn(0.25)).toBe(4);
-    expect(calledOneIn(0.2)).toBe(5);
-    expect(calledOneIn(null)).toBeNull();
-    expect(calledOneIn(0)).toBeNull();
-  });
+describe('weeksToCover', () => {
   it('counts weeks of premium to cover the gap', () => {
     expect(weeksToCover(6012, 156)).toBe(39);
     expect(weeksToCover(6012, 0)).toBeNull();

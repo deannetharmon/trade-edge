@@ -36,13 +36,6 @@ export interface CcAllCallsDeps {
 const REAL_DEPS: CcAllCallsDeps = { lookup: defaultLookupDeps, order: defaultCcOrderDeps };
 
 const columnWidths = 'grid grid-cols-[4rem_minmax(7rem,1.25fr)_5rem_6rem_5rem_6rem_minmax(8rem,1.5fr)] gap-x-3 px-3';
-function calledAwayEstimate(delta: number | null) {
-  if (delta === null || !Number.isFinite(delta) || delta < 0 || delta > 1) return '—';
-  const pct = Math.round(delta * 100);
-  if (pct === 0) return '<1%';
-  if (pct === 100) return '>99%';
-  return `~${pct}%`;
-}
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** th is optional: a caller that only has a narrow theme (the disqualified list) lets the button read the saved one when it opens. */
@@ -150,7 +143,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   // Calls under the stock price are mostly stock value, not premium, so they start folded away.
   const underCount = all.filter(r => r.reasons.includes('in_the_money')).length;
   const visible = useMemo(() => sortCcAllRows(showUnder ? all : all.filter(r => !r.reasons.includes('in_the_money')), sort.key, sort.dir), [all, showUnder, sort]);
-  const sortAscending = (sort.dir === 'asc') !== (sort.key === 'keep');
+  const sortAscending = sort.dir === 'asc';
   const bySt = sort.key === 'strike' && sort.dir === 'asc';
   const firstAbove = bySt ? visible.find(r => !r.reasons.includes('in_the_money'))?.strike ?? null : null;
 
@@ -223,8 +216,8 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
         {ready && all.length > 0 && (
           <p data-testid="cc-all-calls-balanced" className={`rounded-lg border px-3 py-2 text-sm ${balancedRow ? 'border-emerald-400 text-emerald-200' : 'border-neutral-700 text-neutral-300'}`}>
             {balancedRow
-              ? `Balanced pick · ${ccStrikeLabel(balancedRow.strike)} · ${usd(balancedRow.timeValue ?? 0)} time value per contract · ${calledAwayEstimate(balancedRow.delta)} estimated called-away chance at expiration`
-              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none is inside your called-away ceiling and your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with an estimated ${100 - CC_BALANCED_POP.hi}–${100 - CC_BALANCED_POP.lo}% chance of being called away.`}`}
+              ? `Balanced pick · ${ccStrikeLabel(balancedRow.strike)} · ${usd(balancedRow.timeValue ?? 0)} time value per contract · POP ${balancedRow.popPct}% (you keep your shares)`
+              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none is inside your called-away ceiling and your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
           </p>
         )}
         {ready && underCount > 0 && (
@@ -232,12 +225,12 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
             className="rounded-lg border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300">{showUnder ? 'Hide' : 'Show'} {underCount} strike{underCount === 1 ? '' : 's'} under the stock price</button>
         )}
         {ready && visible.length > 0 && (
-          <p className="text-xs text-neutral-400">Time value uses the bid–ask midpoint and excludes intrinsic value. Your fill may differ. The called-away estimate uses option delta as a rough guide to finishing in the money. Early assignment can also occur.</p>
+          <p className="text-xs text-neutral-400">Time value uses the bid–ask midpoint and excludes intrinsic value. Your fill may differ. POP (chance you keep your shares) is 1 minus the option's delta, a rough guide to finishing out of the money. Early assignment can also occur.</p>
         )}
         {ready && visible.length > 0 && (
           <div className="min-w-[740px] space-y-1.5" data-testid="cc-all-calls-rows">
             <div className={`${columnWidths} sticky top-0 z-10 items-center rounded-t-lg border border-neutral-700 bg-neutral-900 py-2 text-sm font-semibold text-neutral-100`}>
-              {([['strike', 'Strike', 'Strike price'], ['premium', 'Time value', 'Time value per contract'], ['above', 'vs. Stock', 'Strike vs. stock price'], ['keep', 'Called away', 'Chance called away'], ['gap', 'Bid–ask', 'Bid–ask gap per share'], ['oi', 'Open interest', 'Open interest']] as Array<[CcAllSortKey, string, string]>).map(([k, label, description]) => (
+              {([['strike', 'Strike', 'Strike price'], ['premium', 'Time value', 'Time value per contract'], ['above', 'vs. Stock', 'Strike vs. stock price'], ['keep', 'POP', 'POP: chance you keep your shares'], ['gap', 'Bid–ask', 'Bid–ask gap per share'], ['oi', 'Open interest', 'Open interest']] as Array<[CcAllSortKey, string, string]>).map(([k, label, description]) => (
                 <button key={k} type="button" data-testid={`cc-all-sort-${k}`} title={description} aria-label={sort.key === k ? `${description}, sorted ${sortAscending ? 'ascending' : 'descending'}` : description}
                   onClick={() => setSort(sort.key === k ? { key: k, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'strike' || k === 'gap' ? 'asc' : 'desc' })}
                   className={`text-left ${sort.key === k ? 'text-cyan-300' : ''}`}>{label}{sort.key === k ? (sortAscending ? ' ▲' : ' ▼') : ''}</button>
@@ -256,7 +249,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
                     <div className="font-bold">{ccStrikeLabel(r.strike)}</div>
                     <div>{r.collect !== null ? <><b>{usd(r.timeValue ?? 0)}</b><span className="block text-xs text-neutral-400">{under ? `${usd(r.collect)} total credit` : `Bid ${r.bid?.toFixed(2)} · Ask ${r.ask?.toFixed(2)}`}</span></> : '—'}</div>
                     <div>{r.abovePricePct !== null ? `${r.abovePricePct > 0 ? '+' : ''}${r.abovePricePct.toFixed(1)}%` : '—'}</div>
-                    <div>{calledAwayEstimate(r.delta)}</div>
+                    <div>{r.popPct !== null ? `${r.popPct}%` : '—'}</div>
                     <div data-testid={`cc-all-gap-${r.strike}`} data-tone={gapTone(r) ?? 'none'} className={`font-bold ${{ green: 'text-emerald-400', yellow: 'text-yellow-300', red: 'text-red-400', none: '' }[gapTone(r) ?? 'none']}`}>{r.gapCents !== null ? `$${(r.gapCents / 100).toFixed(2)}` : '—'}</div>
                     <div className={`${r.openInterest === 0 ? 'text-amber-300' : ''}`}>{r.openInterest !== null ? r.openInterest.toLocaleString('en-US') : '—'}</div>
                     <div className="flex flex-wrap gap-1.5">

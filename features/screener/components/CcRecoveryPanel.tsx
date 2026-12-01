@@ -14,7 +14,7 @@ import type { CcAllCallsDeps } from './CcAllCallsModal';
 import { buildCcAllRows } from '@/lib/scans/ccAllCalls';
 import type { CcLot } from '@/lib/scans/ccLotLoss';
 import { computeCcLotLoss } from '@/lib/scans/ccLotLoss';
-import { calledOneIn, CC_RECOVERY, oldestLot, recoveryCandidates, recoveryChart, recoveryGap, weeksToCover, type RecoveryCandidate } from '@/lib/scans/ccRecovery';
+import { CC_RECOVERY, oldestLot, recoveryCandidates, recoveryChart, recoveryGap, weeksToCover, type RecoveryCandidate } from '@/lib/scans/ccRecovery';
 import { ccExpirationLabel, ccStrikeLabel } from '@/lib/scans/ccGuidance';
 import { daysUntil } from '@/lib/scans/scan-utils';
 
@@ -69,9 +69,9 @@ export function CcRecoveryPanel(props: {
             <p className="flex-1 rounded-lg border border-emerald-400 bg-emerald-950/30 px-3 py-2"><b className="text-emerald-300">No:</b> hold. A call only caps the rebound you are waiting for.</p>
           </div>
           <RecoveryChartSvg cost={oldest.price} price={price} strike={sel.strike} premium={sel.mid!} />
-          {calledOneIn(sel.delta) !== null && <p className="text-sm" data-testid="cc-recovery-called">About <b>1 in {calledOneIn(sel.delta)}</b> weeks this call is taken.</p>}
+          {sel.popPct !== null && <p className="text-sm" data-testid="cc-recovery-pop">POP <b>{sel.popPct}%</b>: the chance you keep your shares.</p>}
           <div className="space-y-1.5" data-testid="cc-recovery-rows">
-            <div className="flex px-3 text-xs font-bold tracking-wider text-neutral-400"><div className="w-14">RANK</div><div className="w-24">STRIKE</div><div className="w-28">DATE</div><div className="w-28">YOU COLLECT</div><div className="w-32">CALLED</div><div className="flex-1">IF CALLED</div></div>
+            <div className="flex px-3 text-xs font-bold tracking-wider text-neutral-400"><div className="w-14">RANK</div><div className="w-24">STRIKE</div><div className="w-28">DATE</div><div className="w-28">YOU COLLECT</div><div className="w-32">POP</div><div className="flex-1">IF CALLED</div></div>
             {candidates.map((c, i) => {
               const l = computeCcLotLoss({ lots, strike: c.strike, premiumPerShare: c.mid!, contracts: 1 });
               const on = c.occSymbol === sel.occSymbol;
@@ -82,7 +82,7 @@ export function CcRecoveryPanel(props: {
                   <div className="w-24 font-bold">{ccStrikeLabel(c.strike)}</div>
                   <div className="w-28">{ccExpirationLabel(c.expiration)} · {c.dte}d</div>
                   <div className="w-28 font-bold">${Math.round(c.collect!)}</div>
-                  <div className="w-32">{calledOneIn(c.delta) !== null ? `about 1 in ${calledOneIn(c.delta)}` : '—'}</div>
+                  <div className="w-32">{c.popPct !== null ? `${c.popPct}%` : '—'}</div>
                   <div className="flex-1 text-red-300">{l ? usd0(l.gainWithPremium) : '—'}</div>
                 </button>
               );

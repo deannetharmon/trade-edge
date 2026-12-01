@@ -13,7 +13,12 @@ const th = {
   input: 'bg-[#141414]', inputBorder: 'border-[#353535]',
 } as never;
 
-const iso = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
+// Same clock as the app's daysUntil(): today's date in New York. Using the UTC date made this suite fail every evening after 7pm ET.
+const iso = (days: number) => {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const g = (t: string) => Number(p.find(x => x.type === t)?.value);
+  return new Date(Date.UTC(g('year'), g('month') - 1, g('day') + days)).toISOString().slice(0, 10);
+};
 const E1 = iso(14), E2 = iso(21), E3 = iso(90);
 
 const leg = (strike: number, bid: number, ask: number, delta: number, exp = E1, oi = 500) => ({
@@ -109,7 +114,7 @@ describe('CcAllCallsModal', () => {
     await open(deps, result(60, 40));
     expect(screen.queryByTestId('cc-all-row-27')).toBeNull();
     expect(screen.getByTestId('cc-all-calls-under').textContent).toContain('Show 1 strike under the stock price');
-    expect(screen.getByTestId('cc-all-calls-balanced').textContent).toContain('Balanced pick · $54C · $102.00 time value per contract · ~27%');
+    expect(screen.getByTestId('cc-all-calls-balanced').textContent).toContain('Balanced pick · $54C · $102.00 time value per contract · POP 73% (you keep your shares)');
     await userEvent.click(screen.getByTestId('cc-all-calls-under'));
     expect(screen.getByTestId('cc-all-row-27').textContent).toContain('$2152.00 total credit');
   });
@@ -130,9 +135,9 @@ describe('CcAllCallsModal', () => {
     expect(order()).toEqual(['cc-all-row-55', 'cc-all-row-57', 'cc-all-row-53']);
     await userEvent.click(screen.getByTestId('cc-all-sort-oi'));
     expect(order()).toEqual(['cc-all-row-53', 'cc-all-row-57', 'cc-all-row-55']);
-    await userEvent.click(screen.getByRole('button', { name: 'Chance called away' }));
+    await userEvent.click(screen.getByRole('button', { name: 'POP: chance you keep your shares' }));
     expect(order()).toEqual(['cc-all-row-57', 'cc-all-row-55', 'cc-all-row-53']);
-    expect(screen.getByTestId('cc-all-row-57').textContent).toContain('~10%');
+    expect(screen.getByTestId('cc-all-row-57').textContent).toContain('90%');
   });
 
   it('shows the price gap in a colour instead of a chip', async () => {
@@ -162,11 +167,11 @@ describe('CcAllCallsModal', () => {
       expect(screen.getByTestId('cc-recovery-question').textContent).toBe('Would you sell your oldest shares at about $52?');
       expect(screen.getByTestId('cc-recovery-chart')).toBeTruthy();
       expect(screen.getByTestId('cc-recovery-crossovers').textContent).toContain('$51.78');
-      expect(screen.getByTestId('cc-recovery-called').textContent).toContain('1 in 4');
+      expect(screen.getByTestId('cc-recovery-pop').textContent).toContain('POP 75%');
       expect(screen.getByTestId('cc-recovery-row-1').textContent).toContain('$51C');
       expect(screen.getByTestId('cc-recovery-row-3')).toBeTruthy();
       expect(screen.queryByTestId('cc-all-calls-rows')).toBeNull();
-      expect(document.body.textContent).not.toContain('1 in 9');
+      expect(document.body.textContent).not.toContain('1 in ');
     });
 
     it('keeps the order off during the RSI wait', async () => {

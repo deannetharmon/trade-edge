@@ -72,12 +72,6 @@ export function recoveryChart(input: { cost: number; price: number; strike: numb
   };
 }
 
-/** "about 1 in 4": the broker's delta as a plain chance of being called. Null without a delta. */
-export function calledOneIn(delta: number | null): number | null {
-  if (delta === null || !(delta > 0) || delta >= 1) return null;
-  return Math.max(2, Math.round(1 / delta));
-}
-
 /** Weeks of this premium needed to cover the gap if the stock stays flat and nothing is called. Null without a premium. */
 export function weeksToCover(gap: number, weeklyPremiumTotal: number): number | null {
   if (!(weeklyPremiumTotal > 0) || gap <= 0) return null;
