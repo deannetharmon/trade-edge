@@ -218,8 +218,9 @@ describe('CcAllCallsModal', () => {
       await open(makeDeps());
       expect(screen.getByTestId('cc-verdict-note').textContent).toContain('Ordering still follows the old rules');
       for (const s of [53, 55, 57]) expect(screen.getByTestId(`cc-verdict-${s}`).getAttribute('data-grade')).toBe('poor');
-      expect(screen.getByTestId('cc-verdict-55').textContent).toContain('Below your cost: −$2,609');
-      expect(screen.getByTestId('cc-verdict-55').querySelector('[data-chip="spread"]')).toBeTruthy(); // 0.06/0.91 = 6.6%, OK
+      expect(screen.getByTestId('cc-verdict-chip-55-below_cost').textContent).toBe('Below your cost: −$2,609');
+      expect(screen.getByTestId('cc-verdict-chip-55-spread')).toBeTruthy(); // 0.06/0.91 = 6.6%, OK
+      expect(screen.getByTestId('cc-verdict-55').textContent).toBe('Poor?'); // the grade has its own cell: label and ?, no chips inside it
       expect(screen.getAllByRole('button', { name: 'What Poor means' })).toHaveLength(3);
       await userEvent.click(screen.getAllByRole('button', { name: 'What Poor means' })[0]);
       expect(screen.getByRole('note').textContent).toContain('You can still sell it');

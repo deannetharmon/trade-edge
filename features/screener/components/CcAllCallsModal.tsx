@@ -28,7 +28,7 @@ import { useCcRsiCutoff } from '@/features/screener/useCcRsiCutoff';
 import { useCcMinPay } from '@/features/screener/useCcMinPay';
 import { CcTradeModal, type CcOrderInput } from './CcTradeModal';
 import { CcRecoveryPanel } from './CcRecoveryPanel';
-import { CcVerdictRow } from './CcVerdictRow';
+import { CcGradeCell, CcVerdictChips } from './CcVerdictRow';
 import { ccVerdict } from '@/lib/scans/ccVerdict';
 import { useCcVerdictFlag } from '@/features/screener/useCcVerdictFlag';
 
@@ -39,6 +39,8 @@ export interface CcAllCallsDeps {
 const REAL_DEPS: CcAllCallsDeps = { lookup: defaultLookupDeps, order: defaultCcOrderDeps };
 
 const columnWidths = 'grid grid-cols-[4rem_minmax(7rem,1.25fr)_5rem_6rem_5rem_6rem_minmax(8rem,1.5fr)] gap-x-3 px-3';
+// With the new grades on, the Grade gets its own column and Checks gets the room (Dean 2026-12-01).
+const columnWidthsGrade = 'grid grid-cols-[4rem_minmax(7rem,1fr)_5rem_5rem_5rem_6rem_7.5rem_minmax(16rem,2.5fr)] gap-x-3 px-3';
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** th is optional: a caller that only has a narrow theme (the disqualified list) lets the button read the saved one when it opens. */
@@ -238,12 +240,13 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
         )}
         {ready && visible.length > 0 && (
           <div className="min-w-[740px] space-y-1.5" data-testid="cc-all-calls-rows">
-            <div className={`${columnWidths} sticky top-0 z-10 items-center rounded-t-lg border border-neutral-700 bg-neutral-900 py-2 text-sm font-semibold text-neutral-100`}>
+            <div className={`${verdictOn ? columnWidthsGrade : columnWidths} sticky top-0 z-10 items-center rounded-t-lg border border-neutral-700 bg-neutral-900 py-2 text-sm font-semibold text-neutral-100`}>
               {([['strike', 'Strike', 'Strike price'], ['premium', 'Time value', 'Time value per contract'], ['above', 'vs. Stock', 'Strike vs. stock price'], ['keep', 'POP', 'POP: chance you keep your shares'], ['gap', 'Bid–ask', 'Bid–ask gap per share'], ['oi', 'Open interest', 'Open interest']] as Array<[CcAllSortKey, string, string]>).map(([k, label, description]) => (
                 <button key={k} type="button" data-testid={`cc-all-sort-${k}`} title={description} aria-label={sort.key === k ? `${description}, sorted ${sortAscending ? 'ascending' : 'descending'}` : description}
                   onClick={() => setSort(sort.key === k ? { key: k, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'strike' || k === 'gap' ? 'asc' : 'desc' })}
                   className={`text-left ${sort.key === k ? 'text-cyan-300' : ''}`}>{label}{sort.key === k ? (sortAscending ? ' ▲' : ' ▼') : ''}</button>
               ))}
+              {verdictOn && <div>Grade</div>}
               <div>Checks</div>
             </div>
             {visible.map(r => {
@@ -257,15 +260,16 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
                 <div key={r.occSymbol || r.strike}>
                   {showUnder && r.strike === firstAbove && price !== null && <p className="py-1 text-sm font-bold text-cyan-300">Stock now {usd(price)}. Higher strikes are above the stock price.</p>}
                   <button type="button" onClick={() => setExpanded(open ? null : r.strike)} aria-expanded={open} data-testid={`cc-all-row-${r.strike}`}
-                    className={`${columnWidths} w-full items-center rounded-lg border py-2 text-left text-sm tabular-nums ${open ? 'border-cyan-400 bg-cyan-950/40' : 'border-neutral-800 bg-neutral-900'}`}>
+                    className={`${verdictOn ? columnWidthsGrade : columnWidths} w-full items-center rounded-lg border py-2 text-left text-sm tabular-nums ${open ? 'border-cyan-400 bg-cyan-950/40' : 'border-neutral-800 bg-neutral-900'}`}>
                     <div className="font-bold">{ccStrikeLabel(r.strike)}</div>
                     <div>{r.collect !== null ? <><b>{usd(r.timeValue ?? 0)}</b><span className="block text-xs text-neutral-400">{under ? `${usd(r.collect)} total credit` : `Bid ${r.bid?.toFixed(2)} · Ask ${r.ask?.toFixed(2)}`}</span></> : '—'}</div>
                     <div>{r.abovePricePct !== null ? `${r.abovePricePct > 0 ? '+' : ''}${r.abovePricePct.toFixed(1)}%` : '—'}</div>
                     <div>{r.popPct !== null ? `${r.popPct}%` : '—'}</div>
                     <div data-testid={`cc-all-gap-${r.strike}`} data-tone={gapTone(r) ?? 'none'} className={`font-bold ${{ green: 'text-emerald-400', yellow: 'text-yellow-300', red: 'text-red-400', none: '' }[gapTone(r) ?? 'none']}`}>{r.gapCents !== null ? `$${(r.gapCents / 100).toFixed(2)}` : '—'}</div>
                     <div className={`${r.openInterest === 0 ? 'text-amber-300' : ''}`}>{r.openInterest !== null ? r.openInterest.toLocaleString('en-US') : '—'}</div>
+                    {verdict && <CcGradeCell verdict={verdict} testId={`cc-verdict-${r.strike}`} />}
                     <div className="flex flex-wrap gap-1.5">
-                      {verdict && <CcVerdictRow verdict={verdict} testId={`cc-verdict-${r.strike}`} />}
+                      {verdict && <CcVerdictChips verdict={verdict} testId={`cc-verdict-chip-${r.strike}`} />}
                       {r.isPick && <span className="rounded-full border border-emerald-400 px-2 text-xs font-bold text-emerald-300">{r.strike === balanced ? 'Balanced pick' : 'Passes scan rules'}</span>}
                       {chipsText.map(c => <span key={c} className="rounded-full border border-amber-400 px-2 text-xs font-bold text-amber-200">{c}</span>)}
                     </div>
