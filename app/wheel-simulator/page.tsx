@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { AppHeader } from '@/components/nav/AppHeader';
 import { getAccessToken, getQuote, getChain } from "@/lib/scans/tastytrade-client";
 import { daysUntil } from "@/lib/scans/scan-utils";
+import { isPdfFile, renderPdfPages, pdfPagesNote } from "@/lib/ai/pdfAttachments";
+import { MAX_CHAT_IMAGES } from "@/lib/ai/chatAttachments";
 
 const MAG7 = ["NVDA", "MSFT", "META", "GOOGL", "AAPL", "AMZN", "TSLA"];
 const LS_KEY = "wheel-sim-scenarios";
@@ -996,12 +998,30 @@ function AiAssistantPanel({ getContext, onClose }: { getContext: () => string; o
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList) return;
     const newAttachments: ChatAttachmentUi[] = [];
+    const notes: string[] = [];
+    let slots = MAX_CHAT_IMAGES - pending.length;
     for (const file of Array.from(fileList)) {
-      const isImage = file.type.startsWith("image/");
-      if (!isImage) {
-        setError(`${file.name}: only image attachments are supported (the app's AI route doesn't convert PDFs for its model)`);
+      // PDF-ATTACH-0002: a PDF becomes page images in the browser, then goes down the same image path as a screenshot.
+      if (isPdfFile(file)) {
+        try {
+          const { pages, plan } = await renderPdfPages(file, slots);
+          if (pages.length === 0) { notes.push(`${file.name}: no room left (up to ${MAX_CHAT_IMAGES} images per question).`); continue; }
+          for (const page of pages) {
+            newAttachments.push({ name: page.name, mediaType: page.mediaType, data: page.base64, kind: "image", previewUrl: page.preview });
+          }
+          slots -= pages.length;
+          const note = pdfPagesNote(file.name, plan);
+          if (note) notes.push(note);
+        } catch (cause) {
+          notes.push(cause instanceof Error ? cause.message : `${file.name} could not be read.`);
+        }
         continue;
       }
+      if (!file.type.startsWith("image/")) {
+        notes.push(`${file.name}: attach an image or a PDF.`);
+        continue;
+      }
+      if (slots <= 0) { notes.push(`${file.name}: no room left (up to ${MAX_CHAT_IMAGES} images per question).`); continue; }
       const data = await fileToBase64(file);
       newAttachments.push({
         name: file.name,
@@ -1010,7 +1030,9 @@ function AiAssistantPanel({ getContext, onClose }: { getContext: () => string; o
         kind: "image",
         previewUrl: URL.createObjectURL(file),
       });
+      slots -= 1;
     }
+    if (notes.length > 0) setError(notes.join(" "));
     setPending((prev) => [...prev, ...newAttachments]);
   };
 
@@ -1112,8 +1134,8 @@ function AiAssistantPanel({ getContext, onClose }: { getContext: () => string; o
       )}
 
       <div style={{ display: "flex", gap: 6, padding: 10, borderTop: "1px solid #2a2e37" }}>
-        <label style={{ display: "flex", alignItems: "center", cursor: "pointer", padding: "0 6px", color: "#9aa0a6" }} title="Attach images">
-          <input type="file" multiple accept="image/*" onChange={(e) => handleFiles(e.target.files)} style={{ display: "none" }} />
+        <label style={{ display: "flex", alignItems: "center", cursor: "pointer", padding: "0 6px", color: "#9aa0a6" }} title="Attach images or PDFs">
+          <input type="file" multiple accept="image/*,application/pdf,.pdf" onChange={(e) => handleFiles(e.target.files)} style={{ display: "none" }} />
           +
         </label>
         <input
