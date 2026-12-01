@@ -377,6 +377,18 @@ export async function getCoveredCallCapacityReport(token: string): Promise<Cover
   }
 }
 
+/** ROTATION-0002: the active account's raw positions (stocks and options), or null when they cannot be read. */
+export async function getBrokerPositionsRaw(token: string): Promise<any[] | null> {
+  try {
+    const accountNumber = await requireActiveBrokerAccount(token, ttFetch, { forceValidation: true });
+    if (!accountNumber) return null;
+    const data = await ttFetch(`/accounts/${accountNumber}/positions`, token);
+    return data?.data?.items ?? [];
+  } catch {
+    return null;
+  }
+}
+
 export interface PmccBrokerSnapshot {
   snapshotId: string;
   accountId: string;

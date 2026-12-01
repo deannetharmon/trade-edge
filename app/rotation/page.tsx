@@ -9,6 +9,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppHeader } from '@/components/nav/AppHeader';
 import { getAccessToken } from '@/lib/auth/tastytradeToken';
 import { getWheelQuote } from '@/lib/wheel/chainSearch';
+import { getBrokerPositionsRaw } from '@/lib/scans/tastytrade-client';
+import { findRotationCandidates, heldBySymbol, reconcileWithAccount, rotationInputFromCandidate, type HeldPosition, type RotationCandidate } from '@/lib/rotation/rotationCandidates';
 import { leveragedProduct, relatedLeveragedProducts } from '@/lib/leveragedProductMap';
 import {
   applyRotation, createRotation, currentSymbol, evaluateRotation, ROTATION_DEFAULTS, totalCashOut,
@@ -76,8 +78,9 @@ function NewRotation({ onAdd }: { onAdd: (r: Rotation) => void }) {
   );
 }
 
-function RotationCard({ rot, prices, onChange, onDelete }: { rot: Rotation; prices: { base: number | null; leveraged: number | null }; onChange: (r: Rotation) => void; onDelete: () => void }) {
+function RotationCard({ rot, prices, held, onChange, onDelete }: { rot: Rotation; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; onChange: (r: Rotation) => void; onDelete: () => void }) {
   const advice: RotationAdvice = evaluateRotation(rot, prices);
+  const sync = held ? reconcileWithAccount(rot, held) : null;
   const [logging, setLogging] = useState(false);
   const [sold, setSold] = useState(''); const [bought, setBought] = useState(''); const [boughtShares, setBoughtShares] = useState('');
   const toBase = rot.leg === 'leveraged';
@@ -88,6 +91,12 @@ function RotationCard({ rot, prices, onChange, onDelete }: { rot: Rotation; pric
   const openLog = () => {
     setSold(heldPrice ? String(heldPrice) : ''); setBought(newPrice ? String(newPrice) : '');
     setBoughtShares(advice.buy ? String(advice.buy.shares) : ''); setLogging(true);
+  };
+  // The account already shows the rotation: prefill what it actually holds.
+  const openLogFromAccount = () => {
+    if (sync?.status !== 'rotated') return;
+    setSold(heldPrice ? String(heldPrice) : ''); setBought(sync.price ? String(sync.price) : (newPrice ? String(newPrice) : ''));
+    setBoughtShares(String(sync.shares)); setLogging(true);
   };
   const save = () => {
     const s = Number(sold), b = Number(bought), n = Number(boughtShares);
@@ -110,6 +119,11 @@ function RotationCard({ rot, prices, onChange, onDelete }: { rot: Rotation; pric
         </div>
       </div>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{advice.lines.map(l => <li key={l}>{l}</li>)}</ul>
+      {sync && sync.status !== 'match' && (
+        <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
+          {sync.message}{sync.status === 'rotated' && <> <button onClick={openLogFromAccount} className="ml-1 underline">Record it from my account</button></>}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         <button onClick={openLog} className="rounded border border-white/20 px-2 py-1 text-xs text-white/80 hover:text-white">I rotated: record it</button>
         <button onClick={onDelete} className="rounded border border-white/10 px-2 py-1 text-xs text-white/50 hover:text-red-400">Remove</button>
@@ -147,6 +161,8 @@ export default function RotationPage() {
   const [saveError, setSaveError] = useState('');
   const [quotes, setQuotes] = useState<Record<string, number | null>>({});
   const [quoteError, setQuoteError] = useState('');
+  const [rawPositions, setRawPositions] = useState<any[] | null>(null);
+  const [positionsError, setPositionsError] = useState('');
 
   useEffect(() => {
     fetch('/api/rotation').then(r => r.json()).then(d => setRotations(d.rotations ?? [])).catch(() => setSaveError('Could not load your rotations.')).finally(() => setLoaded(true));
@@ -172,6 +188,36 @@ export default function RotationPage() {
   }, [symbolKey]);
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // ROTATION-0002: your own holdings, so nothing has to be typed in.
+  useEffect(() => {
+    (async () => {
+      try {
+        const token = await getAccessToken();
+        const raw = await getBrokerPositionsRaw(token);
+        if (raw == null) throw new Error('no positions');
+        setRawPositions(raw); setPositionsError('');
+      } catch { setPositionsError('Could not read your positions. Sign in to Tastytrade from the Portfolio page, then refresh.'); }
+    })();
+  }, []);
+  const held = useMemo(() => (rawPositions ? heldBySymbol(rawPositions) : null), [rawPositions]);
+  const candidates = useMemo(() => (rawPositions ? findRotationCandidates(rawPositions, rotations) : []), [rawPositions, rotations]);
+  const trackCandidate = (c: RotationCandidate) => { if (c.avgCost) void persist([...rotations, createRotation(rotationInputFromCandidate(c))]); };
+
+  // Prices for held candidates too, so each one can show what the rule says today.
+  const candidateSymbols = useMemo(() => Array.from(new Set(candidates.flatMap(c => [c.base, c.leveraged]))).filter(s => !symbols.includes(s)).sort(), [candidates, symbols]);
+  const candKey = candidateSymbols.join(',');
+  const [candQuotes, setCandQuotes] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    if (!candKey) return;
+    (async () => {
+      try {
+        const token = await getAccessToken();
+        const entries = await Promise.all(candKey.split(',').map(async s => [s, await getWheelQuote(s, token)] as const));
+        setCandQuotes(Object.fromEntries(entries));
+      } catch { /* prices stay blank; the row still lists the holding */ }
+    })();
+  }, [candKey]);
+
   return (
     <div className="min-h-screen bg-[#0b1020] text-white">
       <AppHeader active="rotation" />
@@ -180,12 +226,39 @@ export default function RotationPage() {
           <h1 className="text-xl font-bold">Leverage Rotation</h1>
           <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the 3x fund on the way up; after a rally, rotate into the 1x fund and take everything above the base out as cash. After a dip, rotate back into the 3x fund. This page tells you when the rule says to rotate and records what you did. It never places an order.</p>
         </div>
-        <NewRotation onAdd={r => void persist([...rotations, r])} />
+        {positionsError && <p role="alert" className="text-xs text-amber-400">{positionsError}</p>}
+        {candidates.length > 0 && (
+          <section className="rounded-xl border border-emerald-500/30 bg-white/5 p-4" data-testid="rotation-candidates">
+            <h2 className="mb-1 text-sm font-bold tracking-wide text-white">FOUND IN YOUR ACCOUNT</h2>
+            <p className="mb-2 text-xs text-white/50">Holdings that can run a rotation. Tracking keeps what each position cost you in play and treats everything above it as cash. You can change the amount and rules after.</p>
+            <ul className="space-y-2">
+              {candidates.map(c => {
+                const px = { ...quotes, ...candQuotes };
+                const trial = c.avgCost ? createRotation(rotationInputFromCandidate(c)) : null;
+                const advice = trial ? evaluateRotation(trial, { base: px[c.base] ?? null, leveraged: px[c.leveraged] ?? null }) : null;
+                return (
+                  <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/10 p-2 text-sm">
+                    <div>
+                      <div className="font-semibold text-white">{c.shares.toLocaleString('en-US')} {c.heldSymbol}{c.avgCost ? ` @ ${c.avgCost.toFixed(2)}` : ''} <span className="text-xs font-normal text-white/50">({c.leg === 'leveraged' ? `3x/2x fund, 1x is ${c.base}` : `1x, leveraged partner ${c.leveraged}`})</span></div>
+                      <div className="text-xs text-white/70">{advice ? advice.headline : 'Cost basis unavailable from the broker. Add it by hand below.'}</div>
+                      {c.coveredShares > 0 && <div className="text-xs text-amber-300">{c.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Rotating them would leave those calls uncovered.</div>}
+                    </div>
+                    <button onClick={() => trackCandidate(c)} disabled={!c.avgCost} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Track this</button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+        {rawPositions && candidates.length === 0 && rotations.length === 0 && <p className="text-sm text-white/50">None of your current holdings is a leveraged fund or has a leveraged partner in the reference list.</p>}
+        <details className="rounded-xl border border-white/10">
+          <summary className="cursor-pointer px-4 py-2 text-xs text-white/60">Add one by hand</summary>
+          <NewRotation onAdd={r => void persist([...rotations, r])} />
+        </details>
         {saveError && <p role="alert" className="text-xs text-red-400">{saveError}</p>}
         {quoteError && <p role="alert" className="text-xs text-amber-400">{quoteError}</p>}
-        {loaded && rotations.length === 0 && <p className="text-sm text-white/50">No rotations yet. Add the position you hold above.</p>}
         {rotations.map(rot => (
-          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }}
+          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held}
             onChange={next => void persist(rotations.map(r => (r.id === rot.id ? next : r)))}
             onDelete={() => void persist(rotations.filter(r => r.id !== rot.id))} />
         ))}
