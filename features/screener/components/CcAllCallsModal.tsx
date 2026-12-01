@@ -73,6 +73,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   const [expanded, setExpanded] = useState<number | null>(null);
   const [order, setOrder] = useState<CcOrderInput | null>(null);
   const [showUnder, setShowUnder] = useState(false);
+  const [hideBelowCost, setHideBelowCost] = useState(true); // new view only: hide strikes below your cost (Dean 2026-12-01)
   const [recovery, setRecovery] = useState(false); // Recovery mode: opt-in, this ticker, forgotten on close
   const [sort, setSort] = useState<{ key: CcAllSortKey; dir: 'asc' | 'desc' }>({ key: 'strike', dir: 'asc' });
 
@@ -148,7 +149,14 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   const balancedRow = balanced === null ? null : all.find(r => r.strike === balanced) ?? null;
   // Calls under the stock price are mostly stock value, not premium, so they start folded away.
   const underCount = all.filter(r => r.reasons.includes('in_the_money')).length;
-  const visible = useMemo(() => sortCcAllRows(showUnder ? all : all.filter(r => !r.reasons.includes('in_the_money')), sort.key, sort.dir), [all, showUnder, sort]);
+  // New view (flag on): strikes under the stock price are always hidden; "Hide below my cost" (default ON) hides the rest that lose money if called.
+  const belowCostCount = all.filter(r => !r.reasons.includes('in_the_money') && r.belowCost).length;
+  const hideBelow = verdictOn && hideBelowCost && floorBasis !== null;
+  const visible = useMemo(() => sortCcAllRows(
+    verdictOn
+      ? all.filter(r => !r.reasons.includes('in_the_money') && !(hideBelow && r.belowCost))
+      : showUnder ? all : all.filter(r => !r.reasons.includes('in_the_money')),
+    sort.key, sort.dir), [all, showUnder, sort, verdictOn, hideBelow]);
   const sortAscending = sort.dir === 'asc';
   const bySt = sort.key === 'strike' && sort.dir === 'asc';
   const firstAbove = bySt ? visible.find(r => !r.reasons.includes('in_the_money'))?.strike ?? null : null;
@@ -222,7 +230,9 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
         </div>
 
         {!error && !ready && <p data-testid="cc-all-calls-loading" className="text-sm text-neutral-400">{rows === null ? 'Loading the chain…' : 'Checking your share lots…'}</p>}
-        {ready && visible.length === 0 && all.length > 0 && <p className="text-sm text-neutral-400">Every strike on this date is under the stock price. Use the toggle below to see them.</p>}
+        {ready && visible.length === 0 && all.length > 0 && (verdictOn
+          ? <p data-testid="cc-all-calls-empty" className="text-sm text-neutral-400">{hideBelow && belowCostCount > 0 ? `No strikes above your ${usd(floorBasis ?? 0)} cost. Turn off the filter to see them all.` : 'Every strike on this date is under the stock price.'}</p>
+          : <p className="text-sm text-neutral-400">Every strike on this date is under the stock price. Use the toggle below to see them.</p>)}
         {ready && all.length === 0 && <p className="text-sm text-neutral-400">No calls listed for that date.</p>}
         {ready && all.length > 0 && (
           <p data-testid="cc-all-calls-balanced" className={`rounded-lg border px-3 py-2 text-sm ${balancedRow ? 'border-emerald-400 text-emerald-200' : 'border-neutral-700 text-neutral-300'}`}>
@@ -231,7 +241,11 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
               : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none is inside your called-away ceiling and your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
           </p>
         )}
-        {ready && underCount > 0 && (
+        {ready && verdictOn && floorBasis !== null && belowCostCount > 0 && (
+          <button type="button" data-testid="cc-all-calls-hide-below" onClick={() => setHideBelowCost(v => !v)} aria-pressed={hideBelowCost}
+            className="rounded-lg border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300">Hide below my cost: {hideBelowCost ? 'ON' : 'OFF'} ({belowCostCount} strike{belowCostCount === 1 ? '' : 's'})</button>
+        )}
+        {ready && !verdictOn && underCount > 0 && (
           <button type="button" data-testid="cc-all-calls-under" onClick={() => setShowUnder(v => !v)} aria-expanded={showUnder}
             className="rounded-lg border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300">{showUnder ? 'Hide' : 'Show'} {underCount} strike{underCount === 1 ? '' : 's'} under the stock price</button>
         )}

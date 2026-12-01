@@ -51,7 +51,8 @@ const result = (rsi: number | null, basis: number | null = 78.75, source: 'broke
 
 async function open(deps: CcAllCallsDeps, r = result(40)) {
   render(<CcAllCallsModal result={r} th={th} deps={deps} onClose={vi.fn()} />);
-  await waitFor(() => expect(screen.getByTestId('cc-all-calls-rows')).toBeTruthy());
+  // With the new grades on, strikes below cost start hidden, so the list may be empty; wait for either.
+  await waitFor(() => expect(screen.queryByTestId('cc-all-calls-rows') ?? screen.queryByTestId('cc-all-calls-empty')).toBeTruthy());
 }
 
 describe('CcAllCallsModal', () => {
@@ -216,6 +217,7 @@ describe('CcAllCallsModal', () => {
     it('ON: every row gets a plain grade, the loss in dollars, and a separate ? that explains it; ordering is untouched', async () => {
       window.localStorage.setItem('te-cc-verdict', 'on');
       await open(makeDeps());
+      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below')); // all three strikes are below cost, hidden by default
       expect(screen.getByTestId('cc-verdict-note').textContent).toContain('Ordering still follows the old rules');
       for (const s of [53, 55, 57]) expect(screen.getByTestId(`cc-verdict-${s}`).getAttribute('data-grade')).toBe('poor');
       expect(screen.getByTestId('cc-verdict-chip-55-below_cost').textContent).toBe('Below your cost: −$2,609');
@@ -231,10 +233,23 @@ describe('CcAllCallsModal', () => {
       window.localStorage.removeItem('te-cc-verdict');
       await open(makeDeps());
       await userEvent.click(screen.getByTestId('cc-verdict-toggle'));
+      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
       expect(screen.getByTestId('cc-verdict-55')).toBeTruthy();
       expect(window.localStorage.getItem('te-cc-verdict')).toBe('on');
       await userEvent.click(screen.getByTestId('cc-verdict-toggle'));
       expect(screen.queryByTestId('cc-verdict-55')).toBeNull();
+    });
+    it('ON: strikes below your cost are hidden by default with a plain line; the toggle brings them back; the old under-the-stock toggle is gone', async () => {
+      window.localStorage.setItem('te-cc-verdict', 'on');
+      await open(makeDeps());
+      expect(screen.queryByTestId('cc-all-row-55')).toBeNull();
+      expect(screen.getByTestId('cc-all-calls-empty').textContent).toMatch(/^No strikes above your \$[\d,.]+ cost\. Turn off the filter to see them all\.$/);
+      expect(screen.getByTestId('cc-all-calls-hide-below').textContent).toBe('Hide below my cost: ON (3 strikes)');
+      expect(screen.queryByTestId('cc-all-calls-under')).toBeNull();
+      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
+      expect(screen.getByTestId('cc-all-row-55')).toBeTruthy();
+      expect(screen.getByTestId('cc-all-calls-hide-below').textContent).toContain('OFF');
+      window.localStorage.removeItem('te-cc-verdict');
     });
   });
 });
