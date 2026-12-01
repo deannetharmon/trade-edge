@@ -98,6 +98,11 @@ function DisqualifiedCard({
   const [primaryReason, ...additional] = result.failReasons;
   const checkEntries = Object.entries(result.checks) as [string, ScreenResult['checks']['ivr']][];
   const failedChecks = checkEntries.filter(([, c]) => c.status === 'fail' || c.status === 'warn');
+  // The row already shows its headline (the CC brief, else the first reason). The panel adds only what the row does not say.
+  const headline = result.ccBrief ?? primaryReason;
+  const extraReasons = result.ccBrief ? [] : additional;
+  const extraChecks = failedChecks.filter(([, check]) => check.reason !== headline && !result.failReasons.includes(check.reason));
+  const hasMore = extraReasons.length > 0 || extraChecks.length > 0;
 
   return (
     <div className={`border ${th.border} rounded-lg overflow-hidden`}>
@@ -115,17 +120,19 @@ function DisqualifiedCard({
           <span className={`shrink-0 ${th.textFaint}`}>+{additional.length} more</span>
         )}
         {renderRowAction ? <span className="shrink-0">{renderRowAction(result)}</span> : null}
-        <button
-          ref={buttonRef}
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={panelId}
-          onClick={toggle}
-          aria-label={`${expanded ? 'Hide' : 'Show'} checks for ${candidateLabel}`}
-          className={`shrink-0 text-[9px] px-2 py-1 border ${th.border} rounded ${th.textMuted} hover:border-slate-400`}
-        >
-          {expanded ? 'Hide checks' : 'Show checks'}
-        </button>
+        {hasMore && (
+          <button
+            ref={buttonRef}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={toggle}
+            aria-label={`${expanded ? 'Hide' : 'Show'} checks for ${candidateLabel}`}
+            className={`shrink-0 text-[9px] px-2 py-1 border ${th.border} rounded ${th.textMuted} hover:border-slate-400`}
+          >
+            {expanded ? 'Hide checks' : 'Show checks'}
+          </button>
+        )}
       </div>
       {result.strategy === 'CC' && result.ccCommitted && (
         <div className="px-3 pb-1"><CommittedCallsLine symbol={result.symbol} {...result.ccCommitted} className={th.textFaint} /></div>
@@ -139,12 +146,12 @@ function DisqualifiedCard({
           testId="csp-disqualified-fundamentals"
         />
       )}
-      {expanded && (
+      {expanded && hasMore && (
         <div id={panelId} className={`px-3 pb-3 space-y-1 border-t ${th.border} pt-2`}>
-          {(result.ccBrief ? [result.ccBrief] : result.failReasons).map((reason, i) => (
+          {extraReasons.map((reason, i) => (
             <p key={i} className="text-[9px] text-amber-400/90">✕ {reason}</p>
           ))}
-          {failedChecks.filter(([, check]) => !result.failReasons.includes(check.reason)).map(([name, check]) => (
+          {extraChecks.map(([name, check]) => (
             <p key={name} className={`text-[9px] ${th.textFaint}`}>
               <span className="uppercase tracking-wide">{name}</span>: {check.value} — {check.reason}
             </p>

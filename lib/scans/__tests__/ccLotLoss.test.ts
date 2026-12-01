@@ -74,3 +74,18 @@ describe('ccLotLossLine', () => {
     expect(ccLotLossLine(r)).toContain('you make $550 on your oldest shares ($500 without the $50)');
   });
 });
+
+describe('holding today vs called (CC-VERDICT, Dean 2026-12-01)', () => {
+  const lots = [{ shares: 100, price: 28, day: '2026-01-05' }];
+  it('says where the same shares stand today and how being called compares', () => {
+    const l = computeCcLotLoss({ lots, strike: 18, premiumPerShare: 0.64, contracts: 1, stockPrice: 14.04 })!;
+    expect(l.holdingNow).toBe(-1396);
+    expect(l.gainWithPremium).toBe(-936);
+    expect(ccLotLossLine(l)).toContain('holding them today they are down $1,396, so being called is $460 better');
+  });
+  it('adds nothing without a stock price', () => {
+    const l = computeCcLotLoss({ lots, strike: 18, premiumPerShare: 0.64, contracts: 1 })!;
+    expect(l.holdingNow).toBeNull();
+    expect(ccLotLossLine(l)).not.toContain('holding them today');
+  });
+});

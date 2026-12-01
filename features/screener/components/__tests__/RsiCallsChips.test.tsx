@@ -46,8 +46,9 @@ describe('disqualified covered-call row', () => {
     expect(screen.getByText('No call with POP 65–80% · nearest POP 83% at $29')).toBeInTheDocument();
     expect(screen.queryByText(/long diagnostic/)).not.toBeInTheDocument();
     expect(screen.getByTestId('rsi-calls-METU')).toHaveTextContent('RSI 54');
-    await userEvent.click(screen.getByRole('button', { name: /Show checks for METU/ }));
-    expect(screen.getAllByText(/No call with POP 65–80%/)).toHaveLength(2);
+    // The row already says it, so there is nothing more to expand: no Show checks button, and the reason is not printed twice.
+    expect(screen.queryByRole('button', { name: /Show checks for METU/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/No call with POP 65–80%/)).toHaveLength(1);
     expect(screen.queryByText(/long diagnostic/)).not.toBeInTheDocument();
   });
   it('a row with no brief keeps its own reason text', () => {

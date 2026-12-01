@@ -141,7 +141,8 @@ describe('EARNINGS-PRECHECK-0001: CC with no eligible candidate shows an earning
     await scanCc(earnings, ccChain([25, 40], 0.28));
     expect((await screen.findAllByTitle(/Schedule re-screen \d+ trading days after earnings/)).length).toBeGreaterThan(0);
     // The advisory is in failReasons (the field SmartSuggestions earningsFails and hasEarningsBlock read).
-    await userEvent.click(await screen.findByLabelText('Show checks for NKE'));
-    expect(await screen.findByText(/✕ Earnings in 22d/)).toBeInTheDocument();
+    // The reason is already the row's headline, so there is no separate Show checks panel repeating it.
+    expect((await screen.findAllByText(/Earnings in 22d/)).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('Show checks for NKE')).not.toBeInTheDocument();
   });
 });

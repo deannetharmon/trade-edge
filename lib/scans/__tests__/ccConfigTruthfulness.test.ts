@@ -114,7 +114,8 @@ describe('minimum strike is fixed: at or above the stock price; under the cost b
   it('CC-FLOOR-0001: a call under a known cost basis is offered only when its delta is within the ceiling', () => {
     const highBasis = computeCoveredCallCapacity(500, 0, 0, 110);
     const over = chainOf([{ dte: 30, calls: [good(105, { delta: 0.28 }), good(112)] }]);       // $105 is under the $110 cost and .28 > .25
-    expect(find(over, { capacity: highBasis })?.shortStrike).toBe(112);
+    expect(find(over, { capacity: highBasis, belowCostMaxDelta: 0.25 })?.shortStrike).toBe(112);
+    expect(find(over, { capacity: highBasis })?.shortStrike).toBe(105); // no ceiling by default
     const inside = chainOf([{ dte: 30, calls: [good(105, { delta: 0.24 }), good(112, { delta: 0.2 })] }]);
     expect(find(inside, { capacity: highBasis, belowCostMaxDelta: 0.25 })?.shortStrike).toBeDefined();
     const only105 = chainOf([{ dte: 30, calls: [good(105, { delta: 0.25 })] }]);

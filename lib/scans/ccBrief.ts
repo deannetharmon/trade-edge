@@ -12,6 +12,8 @@ export interface CcBriefInput {
   nearest: { strike: number; delta: number } | null;
   /** Calls whose POP is inside the range but whose price gap is too big (counted from the strike grid). */
   widePopInRange?: number;
+  /** Of those wide calls, the one closest to passing: its strike, its gap and the most gap that would pass, in cents. */
+  wideNearest?: { strike: number; gapCents: number; limitCents: number } | null;
   floor: number | null;
   price: number | null;
 }
@@ -43,7 +45,12 @@ export function ccBriefReason(i: CcBriefInput): string {
   const pop = (d: number) => Math.round((1 - d) * 100);
   const range = `${pop(i.deltaMax)}–${pop(i.deltaMin)}%`;
   // The real blocker: calls exist in the range, but none can be filled near the middle price.
-  if ((i.widePopInRange ?? 0) > 0) return `${i.widePopInRange} call${i.widePopInRange === 1 ? ' has' : 's have'} POP ${range}, but the price gap is too big on ${i.widePopInRange === 1 ? 'it' : 'every one'}`;
+  if ((i.widePopInRange ?? 0) > 0) {
+    const n = i.widePopInRange as number;
+    // Say what the gap is against what would pass, so "too big" has a size.
+    const near = i.wideNearest ? ` Closest: ${usd(i.wideNearest.strike)} call, gap ${i.wideNearest.gapCents}¢, most allowed ${i.wideNearest.limitCents}¢.` : '';
+    return `${n} call${n === 1 ? ' has' : 's have'} POP ${range}, but the price gap is too big on ${n === 1 ? 'it' : 'every one'}.${near}`;
+  }
   const parts = [`No call with POP ${range}`];
   if (i.nearest) parts.push(`nearest POP ${pop(i.nearest.delta)}% at ${usd(i.nearest.strike)}`);
   // The floor is not repeated here: the cost line and the timing line under the row already say it.

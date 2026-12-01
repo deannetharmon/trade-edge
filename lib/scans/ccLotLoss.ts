@@ -22,6 +22,8 @@ export interface CcLotLossInput {
   strike: number;
   premiumPerShare: number;
   contracts: number;
+  /** The stock's price now. When given, the result also says where the same shares stand today with no call. */
+  stockPrice?: number | null;
 }
 
 export interface CcLotLoss {
@@ -42,6 +44,8 @@ export interface CcLotLoss {
   gainWithPremium: number;
   /** Highest price among ALL open lots: the yardstick for "below your cost". */
   highestLotPrice: number;
+  /** (stock price now - cost) x delivered shares: where these shares stand today with no call. Null without a price. */
+  holdingNow: number | null;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,6 +84,7 @@ export function computeCcLotLoss(i: CcLotLossInput): CcLotLoss | null {
     gainBeforePremium: gain,
     gainWithPremium: r2(gain + premium),
     highestLotPrice: Math.max(...lots.map(l => l.price)),
+    holdingNow: typeof i.stockPrice === 'number' && Number.isFinite(i.stockPrice) && i.stockPrice > 0 ? r2(i.stockPrice * need - cost) : null,
   };
 }
 
@@ -97,5 +102,11 @@ export function ccLotLossLine(l: CcLotLoss): string {
   const without = same
     ? `${usd0(l.gainBeforePremium)} without the ${usd0(l.premium)}`
     : `${l.gainBeforePremium < 0 ? 'a ' + usd0(l.gainBeforePremium) + ' loss' : 'a ' + usd0(l.gainBeforePremium) + ' gain'} without the ${usd0(l.premium)}`;
-  return `You collect ${usd0(l.premium)} · if called, you sell at ${usd2(l.sellAtPrice)} · you ${word(l.gainWithPremium)} ${usd0(l.gainWithPremium)} on your oldest shares (${without})`;
+  const base = `You collect ${usd0(l.premium)} · if called, you sell at ${usd2(l.sellAtPrice)} · you ${word(l.gainWithPremium)} ${usd0(l.gainWithPremium)} on your oldest shares (${without})`;
+  if (l.holdingNow === null) return base;
+  // Cost is already spent; the call changes the result only against where the shares stand today.
+  const diff = Math.round(l.gainWithPremium - l.holdingNow);
+  const today = `holding them today they are ${l.holdingNow < 0 ? 'down' : 'up'} ${usd0(l.holdingNow)}`;
+  const versus = diff === 0 ? 'the same as being called' : `being called is ${usd0(diff)} ${diff > 0 ? 'better' : 'worse'}`;
+  return `${base} · ${today}, so ${versus}`;
 }

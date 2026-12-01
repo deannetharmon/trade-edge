@@ -7,11 +7,13 @@
 //   1. The stock price and a verified cost basis are known (fail closed; without a basis there is no loss figure to show).
 //   2. The strike is at or above the stock price (no in-the-money calls).
 //   3. The delta is present (a missing delta is never a pick).
-//   4. If the strike is below cost: the delta is at or under the "called away" ceiling (default 0.25).
+//   4. If the strike is below cost: the delta is at or under the "called away" ceiling (default: none, 1).
 // The scan, the strike grid, Show all calls, Trade Lookup and the Recovery panel all decide through this function, so
 // no screen can disagree with another about the same call.
 
-export const CC_BELOW_COST_MAX_DELTA_DEFAULT = 0.25;
+// Dean 2026-12-01: no ceiling by default. A below-cost call is tagged and graded, never refused for being likely to be called
+// (CC-VERDICT-MODEL-0001). 1 = no call can exceed it. A user may still set a ceiling inside the range below.
+export const CC_BELOW_COST_MAX_DELTA_DEFAULT = 1;
 /** The setting is clamped to this range so a bad stored value can neither disable the rule nor block everything. */
 export const CC_BELOW_COST_MAX_DELTA_RANGE = { min: 0.05, max: 0.5 } as const;
 

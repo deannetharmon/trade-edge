@@ -111,7 +111,7 @@ export function buildCcAllRows(i: CcAllInput): CcAllRow[] {
     let lotLossLine: string | null = null;
     let resultIfCalled: number | null = null;
     if (belowCost && i.lots && mid !== null) {
-      const l = computeCcLotLoss({ lots: i.lots, strike: r.strike, premiumPerShare: mid, contracts: 1 });
+      const l = computeCcLotLoss({ lots: i.lots, strike: r.strike, premiumPerShare: mid, contracts: 1, stockPrice: i.stockPrice });
       lotLossLine = l ? ccLotLossLine(l) : null;
       resultIfCalled = l ? l.gainWithPremium : null;
     }

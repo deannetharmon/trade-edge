@@ -179,7 +179,7 @@ export const CC_CRITERIA: readonly CcCriterion[] = [
     hint: 'Calls must sit at or above the stock price. A call under your cost basis is offered only when its called-away chance (delta) is within your ceiling, 25% by default. If your cost basis is unavailable, no call is offered.',
     chipLabel: 'Strike ≥ price',
     control: { kind: 'info' },
-    summary: () => 'strike ≥ stock price (under cost: called-away chance within your ceiling)',
+    summary: () => 'strike ≥ stock price (a strike under your cost is shown and tagged, never refused)',
   },
   {
     id: 'quoteValidity',

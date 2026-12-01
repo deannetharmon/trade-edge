@@ -238,7 +238,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
           <p data-testid="cc-all-calls-balanced" className={`rounded-lg border px-3 py-2 text-sm ${balancedRow ? 'border-emerald-400 text-emerald-200' : 'border-neutral-700 text-neutral-300'}`}>
             {balancedRow
               ? `Balanced pick · ${ccStrikeLabel(balancedRow.strike)} · ${usd(balancedRow.timeValue ?? 0)} time value per contract · POP ${balancedRow.popPct}% (you keep your shares)`
-              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none is inside your called-away ceiling and your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
+              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none passes your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
           </p>
         )}
         {ready && verdictOn && floorBasis !== null && belowCostCount > 0 && (

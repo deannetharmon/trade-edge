@@ -122,7 +122,7 @@ describe('CcAllCallsModal', () => {
 
   it('says there is no balanced pick when every strike is below cost', async () => {
     await open(makeDeps());
-    expect(screen.getByTestId('cc-all-calls-balanced').textContent).toBe('No balanced pick for this expiration. Every strike is below your cost, and none is inside your called-away ceiling and your other rules.');
+    expect(screen.getByTestId('cc-all-calls-balanced').textContent).toBe('No balanced pick for this expiration. Every strike is below your cost, and none passes your other rules.');
   });
 
   it('shows open interest as a column and sorts by a clicked column', async () => {

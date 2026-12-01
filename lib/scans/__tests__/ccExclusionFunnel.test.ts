@@ -37,7 +37,7 @@ const chain = {
 };
 
 const capacity = computeCoveredCallCapacity(100, 0, 0, 82);
-const params = { rules: RULES, capacity, stockPrice: 62.85 };
+const params = { rules: RULES, capacity, stockPrice: 62.85, belowCostMaxDelta: 0.25 }; // a 0.25 ceiling set; the default is none
 
 describe('diagnoseCcExclusions', () => {
   const r = diagnoseCcExclusions(chain, params);

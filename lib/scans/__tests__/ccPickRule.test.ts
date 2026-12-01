@@ -12,15 +12,16 @@ import type { WheelChainLeg } from '@/lib/wheel/chainSearch';
 const base = { strike: 15, delta: 0.2, stockPrice: 13.29, costBasis: 28 };
 
 describe('evaluateCcPickRule', () => {
-  it('default ceiling is 0.25 and a bad stored value falls back to it', () => {
-    expect(CC_BELOW_COST_MAX_DELTA_DEFAULT).toBe(0.25);
-    for (const bad of [null, undefined, NaN, 0, -1, 0.9, '0.3' as unknown]) expect(normalizeBelowCostMaxDelta(bad)).toBe(0.25);
+  it('no ceiling by default (1) and a bad stored value falls back to it', () => {
+    expect(CC_BELOW_COST_MAX_DELTA_DEFAULT).toBe(1);
+    for (const bad of [null, undefined, NaN, 0, -1, 0.9, '0.3' as unknown]) expect(normalizeBelowCostMaxDelta(bad)).toBe(1);
+    expect(evaluateCcPickRule({ ...base, delta: 0.6 }).ok).toBe(true); // a below-cost call is never refused for being likely to be called
     expect(normalizeBelowCostMaxDelta(0.4)).toBe(0.4);
   });
   it('delta exactly at the ceiling is a pick; just over is not', () => {
-    expect(evaluateCcPickRule({ ...base, delta: 0.25 }).ok).toBe(true);
-    expect(evaluateCcPickRule({ ...base, delta: 0.2501 })).toMatchObject({ ok: false, block: 'TOO_LIKELY_CALLED', belowCost: true });
-    expect(evaluateCcPickRule({ ...base, delta: -0.25 }).ok).toBe(true); // sign ignored
+    expect(evaluateCcPickRule({ ...base, delta: 0.25, belowCostMaxDelta: 0.25 }).ok).toBe(true);
+    expect(evaluateCcPickRule({ ...base, delta: 0.2501, belowCostMaxDelta: 0.25 })).toMatchObject({ ok: false, block: 'TOO_LIKELY_CALLED', belowCost: true });
+    expect(evaluateCcPickRule({ ...base, delta: -0.25, belowCostMaxDelta: 0.25 }).ok).toBe(true); // sign ignored
     expect(evaluateCcPickRule({ ...base, delta: 0.3, belowCostMaxDelta: 0.4 }).ok).toBe(true);
   });
   it('an at-or-above-cost strike is not subject to the ceiling', () => {
@@ -53,7 +54,7 @@ const chainRows = (): ChainRow[] => GGLL.map(([strike, bid, ask, delta]) => ({
 }));
 
 describe('GGLL-shaped fixture through the real rows', () => {
-  const run = (ceiling?: number) => buildCcAllRows({ rows: chainRows(), dte: 11, stockPrice: 13.29, floorBasis: 28, lots: [{ shares: 100, price: 28, day: '2026-01-05' }], minPayChip: 0, belowCostMaxDelta: ceiling });
+  const run = (ceiling: number | undefined = 0.25) => buildCcAllRows({ rows: chainRows(), dte: 11, stockPrice: 13.29, floorBasis: 28, lots: [{ shares: 100, price: 28, day: '2026-01-05' }], minPayChip: 0, belowCostMaxDelta: ceiling });
   it('every row is below cost and tagged; the ceiling decides what is blocked', () => {
     const rows = run();
     expect(rows.every(r => r.belowCost)).toBe(true);

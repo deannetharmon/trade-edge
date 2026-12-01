@@ -25,7 +25,9 @@ describe('buildCcAllRows', () => {
   });
 
   it('CC-FLOOR-0001: a below-cost call over the called-away ceiling is blocked as too_likely_called; delta exactly at the ceiling is a pick', () => {
-    const rows = buildCcAllRows({ ...base, rows: [row(53, 1.4, 1.54, 0.2), row(52, 1.9, 2.0, 0.26), row(51, 2.2, 2.3, 0.25)] });
+    const rows = buildCcAllRows({ ...base, belowCostMaxDelta: 0.25, rows: [row(53, 1.4, 1.54, 0.2), row(52, 1.9, 2.0, 0.26), row(51, 2.2, 2.3, 0.25)] });
+    // With no ceiling set (the default) nothing is refused for being likely to be called.
+    expect(buildCcAllRows({ ...base, rows: [row(52, 1.9, 2.0, 0.26)] })[0].reasons).toEqual([]);
     expect(rows.find(r => r.strike === 53)?.isPick).toBe(true);
     const over = rows.find(r => r.strike === 52)!;
     expect(over.reasons).toEqual(['too_likely_called']);
@@ -92,7 +94,7 @@ describe('buildCcAllRows', () => {
 });
 
 describe('balancedPickStrike', () => {
-  const rows = (floor: number) => buildCcAllRows({ ...base, floorBasis: floor, rows: [row(52, 1.5, 1.55, 0.35), row(54, 1.0, 1.05, 0.27), row(56, 0.6, 0.65, 0.12), row(51, 2, 2.05, 0.5)] });
+  const rows = (floor: number) => buildCcAllRows({ ...base, belowCostMaxDelta: 0.25, floorBasis: floor, rows: [row(52, 1.5, 1.55, 0.35), row(54, 1.0, 1.05, 0.27), row(56, 0.6, 0.65, 0.12), row(51, 2, 2.05, 0.5)] });
   it('picks the pick whose keep-shares chance is closest to the middle of 65 to 80%', () => {
     expect(balancedPickStrike(rows(40))).toBe(54);
   });

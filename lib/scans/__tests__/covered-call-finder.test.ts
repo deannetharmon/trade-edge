@@ -95,7 +95,7 @@ describe('findBestCoveredCall: ticket cases 1-10', () => {
   it('5. rejects strikes below known cost basis', () => {
     const chain = chainWithDte(30, { strike: 105 });
     const capacityHighBasis = computeCoveredCallCapacity(500, 0, 0, 110); // cost basis above strike
-    expect(findBestCoveredCall(chain, { rules: RULES, capacity: capacityHighBasis, stockPrice: 100 })).toBeNull();
+    expect(findBestCoveredCall(chain, { rules: RULES, capacity: capacityHighBasis, stockPrice: 100, belowCostMaxDelta: 0.25 })).toBeNull(); // with a 0.25 called-away ceiling set
   });
 
   it('6. returns no candidate when none qualify', () => {
@@ -151,7 +151,8 @@ describe('findBestCoveredCall: ticket cases 1-10', () => {
     const chain = chainWithDte(30, { strike: 105 });
     expect(findBestCoveredCall(chain, { rules: RULES, capacity: basis82, stockPrice: 100 })).not.toBeNull(); // 105 >= 82
     const above = computeCoveredCallCapacity(500, 0, 0, 120);
-    expect(findBestCoveredCall(chain, { rules: RULES, capacity: above, stockPrice: 100 })).toBeNull(); // 105 < 120
+    expect(findBestCoveredCall(chain, { rules: RULES, capacity: above, stockPrice: 100, belowCostMaxDelta: 0.25 })).toBeNull(); // 105 < 120, delta over a 0.25 ceiling
+    expect(findBestCoveredCall(chain, { rules: RULES, capacity: above, stockPrice: 100 })).not.toBeNull(); // no ceiling by default (Dean 2026-12-01): below cost is tagged, not refused
     expect(findBestCoveredCall(chain, { rules: RULES, capacity: computeCoveredCallCapacity(500, 0, 0, null), stockPrice: 100 })).toBeNull();
   });
 
@@ -196,7 +197,7 @@ describe('findBestCoveredCall: ticket cases 1-10', () => {
     ];
     const chain = { expirations: [expDate], chains: { [expDate]: legs } };
     const capacityHighBasis = computeCoveredCallCapacity(500, 0, 0, 110); // cost basis 110
-    const cand = findBestCoveredCall(chain, { rules: RULES, capacity: capacityHighBasis, stockPrice: 100 });
+    const cand = findBestCoveredCall(chain, { rules: RULES, capacity: capacityHighBasis, stockPrice: 100, belowCostMaxDelta: 0.25 });
     expect(cand).not.toBeNull();
     expect(cand!.shortStrike).toBe(115);
   });

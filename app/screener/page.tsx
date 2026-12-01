@@ -113,7 +113,7 @@ import { CcViewControls } from '@/features/screener/components/CcViewControls';
 import { resolveResearchEntry, buildResearchCapacity, researchEntryLabel } from '@/lib/scans/ccResearch';
 import { CcBasisLine } from '@/features/screener/components/CcBasisLine';
 import { useCcMinPay } from '@/features/screener/useCcMinPay';
-import { ccCellVerdict, ccStrikeLabel, ccExpirationLabel } from '@/lib/scans/ccGuidance';
+import { ccCellVerdict, ccStrikeLabel, ccExpirationLabel, ccGapLimitCents } from '@/lib/scans/ccGuidance';
 import { CcStrikeGrid } from '@/features/screener/components/CcStrikeGrid';
 import { CcAllCallsButton } from '@/features/screener/components/CcAllCallsModal';
 import type { CcGridCell } from '@/lib/scans/ccGridTypes';
@@ -1641,14 +1641,18 @@ function runCcChecklist(
   const ccGridBuilt = capacityCheck.status !== 'fail' ? buildCcGrid(chainData, { rules: gridRules, capacity, stockPrice: price, earningsDate }) : undefined;
   // CC-PMCC-GUIDANCE-0001: calls inside the POP range that fail only on price gap, so the reason line names the real blocker.
   // Counts the same calls the "Show the calls" table lists (thin open interest included), so the line and the table agree.
-  const widePopInRange = (ccGridBuilt?.cells ?? []).filter(g => g.wide && Math.abs(g.delta) >= ccRules.DELTA_MIN && Math.abs(g.delta) <= ccRules.DELTA_MAX).length;
+  const widePopCells = (ccGridBuilt?.cells ?? []).filter(g => g.wide && Math.abs(g.delta) >= ccRules.DELTA_MIN && Math.abs(g.delta) <= ccRules.DELTA_MAX);
+  const widePopInRange = widePopCells.length;
+  // The wide call closest to passing (smallest gap against what is allowed), so the line can say how far off it is.
+  const wideNearest = widePopCells.map(g => ({ strike: g.strike, gapCents: Math.round((g.ask - g.bid) * 100), limitCents: ccGapLimitCents(g.bid, g.ask) }))
+    .sort((a, b) => a.gapCents / Math.max(1, a.limitCents) - b.gapCents / Math.max(1, b.limitCents))[0] ?? null;
   return {
     symbol, strategy: 'CC', price, ivr: ivrValue,
     ivx: ivxValue, ivx30: null, ivHv30Diff: null, liquidityRating: null,
     ccBrief: bestCandidate || earningsCheck.reason.includes('no eligible expiration') ? undefined : ccBriefReason({
       capacityBlocked: capacityCheck.status === 'fail', oversubscribed: capacity.oversubscribed === true, floorMissing: ccFloor.floor === null,
       deltaMin: ccRules.DELTA_MIN, deltaMax: ccRules.DELTA_MAX,
-      nearest: nearestCandidate ? { strike: nearestCandidate.shortStrike, delta: nearestCandidate.shortDelta } : null, widePopInRange, floor: ccFloor.floor, price,
+      nearest: nearestCandidate ? { strike: nearestCandidate.shortStrike, delta: nearestCandidate.shortDelta } : null, widePopInRange, wideNearest, floor: ccFloor.floor, price,
     }),
     ccFloorInfo: { floor: ccFloor.floor, price },
     ccBasis: { basis: capacity.costBasis ?? null, source: basisOpts?.basisSource ?? null },
