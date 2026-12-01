@@ -19,7 +19,7 @@ import { defaultLookupDeps } from '@/lib/tradeLookup/defaultDeps';
 import type { LookupDeps } from '@/lib/tradeLookup/loadLookup';
 import type { ChainRow } from '@/lib/tradeLookup/lookupTypes';
 import { normalizeChainRows } from '@/lib/tradeLookup/chainRows';
-import { allBelowCost, balancedPickStrike, buildCcAllRows, CC_BALANCED_POP, gapTone, rowChips, sortCcAllRows, type CcAllRow, type CcAllSortKey } from '@/lib/scans/ccAllCalls';
+import { allBelowCost, balancedPickStrike, buildCcAllRows, CC_ALL_REASON_TEXT, CC_BALANCED_POP, gapTone, rowChips, sortCcAllRows, type CcAllRow, type CcAllSortKey } from '@/lib/scans/ccAllCalls';
 import type { CcLot } from '@/lib/scans/ccLotLoss';
 import { ccExpirationLabel, ccStrikeLabel, ccTimingNote } from '@/lib/scans/ccGuidance';
 import { daysUntil } from '@/lib/scans/scan-utils';
@@ -28,6 +28,9 @@ import { useCcRsiCutoff } from '@/features/screener/useCcRsiCutoff';
 import { useCcMinPay } from '@/features/screener/useCcMinPay';
 import { CcTradeModal, type CcOrderInput } from './CcTradeModal';
 import { CcRecoveryPanel } from './CcRecoveryPanel';
+import { CcVerdictRow } from './CcVerdictRow';
+import { ccVerdict } from '@/lib/scans/ccVerdict';
+import { useCcVerdictFlag } from '@/features/screener/useCcVerdictFlag';
 
 export interface CcAllCallsDeps {
   lookup: Pick<LookupDeps, 'getToken' | 'getListedExpirations' | 'fetchChain' | 'getUnderlyingPrice'>;
@@ -54,6 +57,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   const symbol = result.symbol;
   const [cutoff] = useCcRsiCutoff();
   const [minPay] = useCcMinPay();
+  const [verdictOn, setVerdictOn] = useCcVerdictFlag(); // CC-VERDICT-0001: the new grades, display only in slice 1
   const [token, setToken] = useState<string | null>(null);
   const [listed, setListed] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -170,8 +174,13 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
       <div className="max-h-full w-full max-w-6xl space-y-3 overflow-auto overscroll-contain rounded-xl border border-neutral-700 bg-neutral-950 p-5 text-neutral-100">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold tracking-wide">{symbol} · ALL CALLS</h2>
-          <button type="button" onClick={onClose} data-testid="cc-all-calls-close" className="rounded border border-neutral-600 px-3 py-1 text-sm text-neutral-300">Close</button>
+          <div className="flex items-center gap-2">
+            <button type="button" data-testid="cc-verdict-toggle" aria-pressed={verdictOn} onClick={() => setVerdictOn(!verdictOn)}
+              className={`rounded border px-3 py-1 text-sm ${verdictOn ? 'border-emerald-400 text-emerald-300' : 'border-neutral-600 text-neutral-300'}`}>New grades: {verdictOn ? 'ON' : 'OFF'}</button>
+            <button type="button" onClick={onClose} data-testid="cc-all-calls-close" className="rounded border border-neutral-600 px-3 py-1 text-sm text-neutral-300">Close</button>
+          </div>
         </div>
+        {verdictOn && <p data-testid="cc-verdict-note" className="text-sm text-neutral-300">New grades are for looking only. Ordering still follows the old rules.</p>}
         <p className="text-sm text-neutral-300" data-testid="cc-all-calls-summary">
           {price !== null ? `Stock ${usd(price)}` : 'Stock price unknown'}
           {typeof rsi === 'number' ? ` · RSI ${Math.round(rsi)}` : ''}
@@ -239,7 +248,10 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
             </div>
             {visible.map(r => {
               const under = r.reasons.includes('in_the_money');
-              const chipsText = rowChips(r, minPay, shared);
+              const chipsText = verdictOn
+                ? r.reasons.filter(x => x === 'in_the_money' || x === 'too_likely_called' || x === 'no_delta').map(x => CC_ALL_REASON_TEXT[x])
+                : rowChips(r, minPay, shared);
+              const verdict = verdictOn ? ccVerdict({ bid: r.bid, ask: r.ask, collect: r.collect, belowCost: floorBasis === null ? null : r.belowCost, resultIfCalled: r.resultIfCalled, minPayChip: minPay, freeContracts: contracts }) : null;
               const open = expanded === r.strike;
               return (
                 <div key={r.occSymbol || r.strike}>
@@ -253,6 +265,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
                     <div data-testid={`cc-all-gap-${r.strike}`} data-tone={gapTone(r) ?? 'none'} className={`font-bold ${{ green: 'text-emerald-400', yellow: 'text-yellow-300', red: 'text-red-400', none: '' }[gapTone(r) ?? 'none']}`}>{r.gapCents !== null ? `$${(r.gapCents / 100).toFixed(2)}` : '—'}</div>
                     <div className={`${r.openInterest === 0 ? 'text-amber-300' : ''}`}>{r.openInterest !== null ? r.openInterest.toLocaleString('en-US') : '—'}</div>
                     <div className="flex flex-wrap gap-1.5">
+                      {verdict && <CcVerdictRow verdict={verdict} testId={`cc-verdict-${r.strike}`} />}
                       {r.isPick && <span className="rounded-full border border-emerald-400 px-2 text-xs font-bold text-emerald-300">{r.strike === balanced ? 'Balanced pick' : 'Passes scan rules'}</span>}
                       {chipsText.map(c => <span key={c} className="rounded-full border border-amber-400 px-2 text-xs font-bold text-amber-200">{c}</span>)}
                     </div>
