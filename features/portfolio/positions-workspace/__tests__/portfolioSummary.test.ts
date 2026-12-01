@@ -199,7 +199,7 @@ describe('cash to deploy (no margin)', () => {
 
 describe('largest exposure', () => {
   it('largest single-underlying share of capital, amber only above the limit', () => {
-    const rows = [row(csp('SOXL', { maxRisk: 16721 })), row(csp('TQQQ', { maxRisk: 5719 })), row(csp('AVL', { maxRisk: 3500 }))];
+    const rows = [row(csp('SOXL', { maxRisk: 16721 })), row(csp('TQQQ', { maxRisk: 5719 })), row(csp('KO', { maxRisk: 3500 }))];
     const s = buildPortfolioSummary({ rows, equities: [], pendingOrders: [], cashBalance: 1, nowMs: NOW });
     expect(s.largest).toMatchObject({ symbol: 'SOXL', capital: 16721, sharePct: 64, overLimit: true, limitPct: 25, tier: 'red' });
     const relaxed = buildPortfolioSummary({ rows, equities: [], pendingOrders: [], cashBalance: 1, nowMs: NOW, exposureLimitPct: 70 });
@@ -215,12 +215,12 @@ describe('CONCENTRATION-TIERS-0001', () => {
     expect(exposureTier(25)).toBe('red');
   });
   it('leveraged-ETF cluster totals every leveraged underlying (MULL included) and ignores plain stocks', () => {
-    const rows = [row(csp('GGLL', { maxRisk: 5000 })), row(csp('MULL', { maxRisk: 3000 })), row(csp('METU', { maxRisk: 2000 })), row(csp('AVL', { maxRisk: 10000 }))];
+    const rows = [row(csp('GGLL', { maxRisk: 5000 })), row(csp('MULL', { maxRisk: 3000 })), row(csp('METU', { maxRisk: 2000 })), row(csp('KO', { maxRisk: 10000 }))];
     const s = buildPortfolioSummary({ rows, equities: [], pendingOrders: [], cashBalance: 1, nowMs: NOW });
     expect(s.leveragedCluster).toMatchObject({ symbols: ['GGLL', 'METU', 'MULL'], capital: 10000, sharePct: 50, tier: 'red' });
   });
   it('no cluster when none is held', () => {
-    const s = buildPortfolioSummary({ rows: [row(csp('AVL'))], equities: [], pendingOrders: [], cashBalance: 1, nowMs: NOW });
+    const s = buildPortfolioSummary({ rows: [row(csp('KO'))], equities: [], pendingOrders: [], cashBalance: 1, nowMs: NOW });
     expect(s.leveragedCluster).toBeNull();
   });
 });

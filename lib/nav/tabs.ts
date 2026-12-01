@@ -20,6 +20,7 @@ export type TabId =
   | 'performance'
   | 'paper-trading'
   | 'wheel-simulator'
+  | 'rotation'
   | 'help';
 
 export interface TabDef {
@@ -47,6 +48,7 @@ export const TABS: TabDef[] = [
   { id: 'performance',     label: 'PERFORMANCE',       href: '/performance',     desc: 'Monthly P&L charts and win rate stats',            hideable: false },
   { id: 'paper-trading',   label: 'PAPER TRADING',     href: '/paper-trading',   desc: 'Simulated trading',                                hideable: true  },
   { id: 'wheel-simulator', label: 'WHEEL SIMULATOR',   href: '/wheel-simulator', desc: 'Wheel strategy simulator',                         hideable: true  },
+  { id: 'rotation',        label: 'ROTATION',          href: '/rotation',        desc: 'Leveraged fund rotation advisor and cash-out ledger', hideable: true  },
   { id: 'help',            label: 'HELP',              href: '/help',            desc: 'Guides and strategy reference',                    hideable: false },
 ];
 

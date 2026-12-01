@@ -1,0 +1,229 @@
+// lib/rotation/rotationEngine.ts
+//
+// ROTATION-0001 -- the leverage rotation advisor ("Create cash flow without selling an option").
+//
+// The method: keep a base amount (for example $100K) in play. Own the 3x fund on the way up and park in the 1x fund while it cools.
+//   After a rally  : sell the leveraged fund, buy the 1x fund with the base amount, take everything above the base out as cash.
+//   After a dip    : sell the 1x fund and put the whole position back into the leveraged fund, now cheaper than where you sold it.
+// This file only decides and records. It never places an order. Daily-reset funds can lose value over time even when the underlying
+// goes nowhere, so every number here is a snapshot of what the rule says today, not a forecast.
+
+export type RotationLeg = 'leveraged' | 'base';
+export type RotationAction = 'HOLD' | 'ROTATE_TO_BASE' | 'ROTATE_TO_LEVERAGED';
+
+export interface RotationLedgerEntry {
+  id: string;
+  date: string; // ISO date the rotation was done
+  kind: 'open' | 'to-base' | 'to-leveraged';
+  sold: { symbol: string; shares: number; price: number } | null;
+  bought: { symbol: string; shares: number; price: number };
+  /** Cash taken out: what the sale brought in minus what was put back into the new position. 0 on open. */
+  cashOut: number;
+}
+
+export interface Rotation {
+  id: string;
+  /** The 1x fund or stock (for example SOXX). */
+  base: string;
+  /** The leveraged fund (for example SOXL). */
+  leveraged: string;
+  /** Dollars that stay in play. Everything above this comes out as cash. */
+  baseAmount: number;
+  /** A leveraged position counts as rallied when it is this % above what it was bought for. */
+  rallyPct: number;
+  /** The 1x position counts as dipped when it is this % below what it was bought for. */
+  dipPct: number;
+  leg: RotationLeg;
+  shares: number;
+  /** Price paid per share for the current position. */
+  legEntryPrice: number;
+  /** Price the leveraged fund was last sold at (the starting point for the discount). Null until the first rotation out of it. */
+  lastLeveragedExitPrice: number | null;
+  ledger: RotationLedgerEntry[];
+  createdAt: string;
+}
+
+export const ROTATION_DEFAULTS = { baseAmount: 100_000, rallyPct: 30, dipPct: 10 } as const;
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const pct = (n: number) => `${Math.abs(Math.round(n * 10) / 10)}%`;
+const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
+
+export interface RotationPrices { base: number | null; leveraged: number | null }
+
+export interface RotationAdvice {
+  action: RotationAction;
+  headline: string;
+  /** Plain-language lines that explain the headline with the real numbers. */
+  lines: string[];
+  positionValue: number | null;
+  /** For ROTATE_TO_BASE: the cash to take out. */
+  cashOut: number | null;
+  /** For a rotation: the fund to buy and roughly how many whole shares. */
+  buy: { symbol: string; shares: number } | null;
+  /** For ROTATE_TO_LEVERAGED: points of discount versus the 1x move (leveraged fell more than the 1x fund). Null when not computable. */
+  netDiscountPct: number | null;
+}
+
+export function currentSymbol(rot: Rotation): string {
+  return rot.leg === 'leveraged' ? rot.leveraged : rot.base;
+}
+
+export function evaluateRotation(rot: Rotation, prices: RotationPrices): RotationAdvice {
+  const nothing = { cashOut: null, buy: null, netDiscountPct: null } as const;
+  const heldPrice = rot.leg === 'leveraged' ? prices.leveraged : prices.base;
+  if (heldPrice == null || !(heldPrice > 0) || !(rot.shares > 0)) {
+    return { action: 'HOLD', headline: 'Waiting for a price', lines: [`No usable price for ${currentSymbol(rot)} yet.`], positionValue: null, ...nothing };
+  }
+  const value = r2(rot.shares * heldPrice);
+  const paid = r2(rot.shares * rot.legEntryPrice);
+
+  if (rot.leg === 'leveraged') {
+    const target = Math.max(rot.baseAmount, paid * (1 + rot.rallyPct / 100));
+    const moved = paid > 0 ? (value / paid - 1) * 100 : 0;
+    if (value >= target && value > rot.baseAmount) {
+      const cash = r2(value - rot.baseAmount);
+      const buyShares = prices.base && prices.base > 0 ? Math.floor(rot.baseAmount / prices.base) : 0;
+      return {
+        action: 'ROTATE_TO_BASE',
+        headline: `Rotate ${rot.leveraged} → ${rot.base}: take ${money(cash)} out`,
+        lines: [
+          `${rot.leveraged} is ${money(value)}, up ${pct(moved)} from the ${money(paid)} you paid. The rally rule is ${rot.rallyPct}%.`,
+          `Sell all of ${rot.leveraged}, buy ${money(rot.baseAmount)} of ${rot.base}${buyShares ? ` (about ${buyShares.toLocaleString('en-US')} shares)` : ''}, and keep the ${money(cash)} as cash.`,
+        ],
+        positionValue: value, cashOut: cash, buy: buyShares ? { symbol: rot.base, shares: buyShares } : null, netDiscountPct: null,
+      };
+    }
+    const needValue = Math.ceil(target);
+    return {
+      action: 'HOLD',
+      headline: `Hold ${rot.leveraged}`,
+      lines: [
+        `${rot.leveraged} is ${money(value)} (${moved >= 0 ? 'up' : 'down'} ${pct(moved)} from the ${money(paid)} you paid).`,
+        `Rotate out at ${money(needValue)}: ${money(Math.max(0, needValue - value))} more (about ${pct(rot.shares > 0 ? (needValue / rot.shares / heldPrice - 1) * 100 : 0)} higher).`,
+      ],
+      positionValue: value, ...nothing,
+    };
+  }
+
+  // base leg: wait for a dip from the price you bought at
+  const trigger = r2(rot.legEntryPrice * (1 - rot.dipPct / 100));
+  const moved = rot.legEntryPrice > 0 ? (heldPrice / rot.legEntryPrice - 1) * 100 : 0;
+  let discount: number | null = null;
+  if (rot.lastLeveragedExitPrice && prices.leveraged && rot.lastLeveragedExitPrice > 0) {
+    const levMove = (prices.leveraged / rot.lastLeveragedExitPrice - 1) * 100;
+    discount = Math.round((Math.abs(Math.min(levMove, 0)) - Math.abs(Math.min(moved, 0))) * 10) / 10;
+  }
+  if (heldPrice <= trigger) {
+    const buyShares = prices.leveraged && prices.leveraged > 0 ? Math.floor(value / prices.leveraged) : 0;
+    const lines = [
+      `${rot.base} is ${money(value)}, down ${pct(moved)} from where you bought it. The dip rule is ${rot.dipPct}%.`,
+      `Sell all of ${rot.base} and put ${money(value)} into ${rot.leveraged}${buyShares ? ` (about ${buyShares.toLocaleString('en-US')} shares)` : ''}.`,
+    ];
+    if (discount != null && prices.leveraged && rot.lastLeveragedExitPrice) {
+      lines.push(`${rot.leveraged} is ${pct((prices.leveraged / rot.lastLeveragedExitPrice - 1) * 100)} ${prices.leveraged <= rot.lastLeveragedExitPrice ? 'below' : 'above'} where you sold it, while ${rot.base} is down ${pct(Math.min(moved, 0))}: a net ${discount >= 0 ? 'discount' : 'premium'} of ${pct(discount)}.`);
+    }
+    return {
+      action: 'ROTATE_TO_LEVERAGED',
+      headline: `Rotate ${rot.base} → ${rot.leveraged}: re-leverage`,
+      lines, positionValue: value, cashOut: null, buy: buyShares ? { symbol: rot.leveraged, shares: buyShares } : null, netDiscountPct: discount,
+    };
+  }
+  return {
+    action: 'HOLD',
+    headline: `Hold ${rot.base}`,
+    lines: [
+      `${rot.base} is ${money(value)} (${moved >= 0 ? 'up' : 'down'} ${pct(moved)} from the price you bought at).`,
+      `Re-leverage if ${rot.base} falls to ${trigger.toFixed(2)} (${rot.dipPct}% below your ${rot.legEntryPrice.toFixed(2)}). It is ${pct(((heldPrice - trigger) / heldPrice) * 100)} away.`,
+    ],
+    positionValue: value, cashOut: null, buy: null, netDiscountPct: discount,
+  };
+}
+
+export interface NewRotationInput {
+  base: string; leveraged: string; leg: RotationLeg; shares: number; entryPrice: number;
+  baseAmount?: number; rallyPct?: number; dipPct?: number; date?: string; now?: Date;
+}
+
+const newId = (prefix: string, now: Date, salt: string) => `${prefix}-${now.getTime().toString(36)}-${salt}`;
+
+export function createRotation(input: NewRotationInput): Rotation {
+  const now = input.now ?? new Date();
+  const symbol = input.leg === 'leveraged' ? input.leveraged : input.base;
+  const date = input.date ?? now.toISOString().slice(0, 10);
+  return {
+    id: newId('rot', now, input.base.toLowerCase()),
+    base: input.base.trim().toUpperCase(), leveraged: input.leveraged.trim().toUpperCase(),
+    baseAmount: input.baseAmount ?? ROTATION_DEFAULTS.baseAmount,
+    rallyPct: input.rallyPct ?? ROTATION_DEFAULTS.rallyPct,
+    dipPct: input.dipPct ?? ROTATION_DEFAULTS.dipPct,
+    leg: input.leg, shares: input.shares, legEntryPrice: input.entryPrice, lastLeveragedExitPrice: null,
+    ledger: [{ id: newId('led', now, '0'), date, kind: 'open', sold: null, bought: { symbol: symbol.toUpperCase(), shares: input.shares, price: input.entryPrice }, cashOut: 0 }],
+    createdAt: now.toISOString(),
+  };
+}
+
+export interface LoggedRotation { date?: string; soldPrice: number; boughtPrice: number; boughtShares: number; now?: Date }
+
+/** Records a rotation you actually did, with the real fill prices and shares, and moves the position to the other fund. */
+export function applyRotation(rot: Rotation, done: LoggedRotation): Rotation {
+  const now = done.now ?? new Date();
+  const toBase = rot.leg === 'leveraged';
+  const soldSymbol = currentSymbol(rot);
+  const boughtSymbol = toBase ? rot.base : rot.leveraged;
+  const soldValue = rot.shares * done.soldPrice;
+  const boughtValue = done.boughtShares * done.boughtPrice;
+  const entry: RotationLedgerEntry = {
+    id: newId('led', now, String(rot.ledger.length)),
+    date: done.date ?? now.toISOString().slice(0, 10),
+    kind: toBase ? 'to-base' : 'to-leveraged',
+    sold: { symbol: soldSymbol, shares: rot.shares, price: done.soldPrice },
+    bought: { symbol: boughtSymbol, shares: done.boughtShares, price: done.boughtPrice },
+    cashOut: r2(soldValue - boughtValue),
+  };
+  return {
+    ...rot,
+    leg: toBase ? 'base' : 'leveraged',
+    shares: done.boughtShares,
+    legEntryPrice: done.boughtPrice,
+    lastLeveragedExitPrice: toBase ? done.soldPrice : rot.lastLeveragedExitPrice,
+    ledger: [...rot.ledger, entry],
+  };
+}
+
+export const totalCashOut = (rot: Rotation): number => r2(rot.ledger.reduce((sum, e) => sum + e.cashOut, 0));
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const sym = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z.]{1,8}$/.test(v.trim()) ? v.trim().toUpperCase() : null);
+
+/** Cleans what comes back from storage or the browser: bad rotations are dropped, never repaired by guessing. */
+export function sanitizeRotations(input: unknown): Rotation[] {
+  if (!Array.isArray(input)) return [];
+  const out: Rotation[] = [];
+  for (const raw of input.slice(0, 50)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    const base = sym(r.base); const leveraged = sym(r.leveraged);
+    const baseAmount = num(r.baseAmount); const rallyPct = num(r.rallyPct); const dipPct = num(r.dipPct);
+    const shares = num(r.shares); const legEntryPrice = num(r.legEntryPrice);
+    if (!base || !leveraged || base === leveraged || baseAmount == null || baseAmount <= 0 || rallyPct == null || rallyPct <= 0 || dipPct == null || dipPct <= 0) continue;
+    if (r.leg !== 'leveraged' && r.leg !== 'base') continue;
+    if (shares == null || shares <= 0 || legEntryPrice == null || legEntryPrice <= 0) continue;
+    if (typeof r.id !== 'string' || !r.id) continue;
+    const ledger: RotationLedgerEntry[] = [];
+    for (const e of Array.isArray(r.ledger) ? r.ledger.slice(0, 500) : []) {
+      const x = e as Record<string, any>;
+      const b = x?.bought; const cash = num(x?.cashOut);
+      if (!x || typeof x.id !== 'string' || typeof x.date !== 'string' || !['open', 'to-base', 'to-leveraged'].includes(x.kind) || cash == null) continue;
+      if (!b || !sym(b.symbol) || num(b.shares) == null || num(b.price) == null) continue;
+      const s = x.sold && sym(x.sold.symbol) && num(x.sold.shares) != null && num(x.sold.price) != null ? { symbol: sym(x.sold.symbol)!, shares: x.sold.shares as number, price: x.sold.price as number } : null;
+      ledger.push({ id: x.id, date: x.date, kind: x.kind, sold: s, bought: { symbol: sym(b.symbol)!, shares: b.shares, price: b.price }, cashOut: cash });
+    }
+    out.push({
+      id: r.id, base, leveraged, baseAmount, rallyPct, dipPct, leg: r.leg, shares, legEntryPrice,
+      lastLeveragedExitPrice: num(r.lastLeveragedExitPrice) != null && (r.lastLeveragedExitPrice as number) > 0 ? (r.lastLeveragedExitPrice as number) : null,
+      ledger, createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
+    });
+  }
+  return out;
+}
