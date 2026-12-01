@@ -5,7 +5,8 @@ import { isAfterMarketCloseNy } from '@/lib/portfolio-data/snapshotClose';
 import { AppHeader } from '@/components/nav/AppHeader';
 import { THEMES, ACCENTS, Theme, Accent, LS_THEME, LS_ACCENT, getSavedTheme, getSavedAccent, applyAccent, injectAccentStyle } from '@/lib/theme';
 import { RsiStrip } from '@/components/RsiStrip';
-import { validateChatImageSelection } from '@/lib/ai/chatAttachments';
+import { MAX_CHAT_IMAGES, validateChatImageSelection } from '@/lib/ai/chatAttachments';
+import { isPdfFile, pdfPagesNote, renderPdfPages } from '@/lib/ai/pdfAttachments';
 import { buildTrustedChatSystemPrompt } from '@/lib/ai/trustedChatContext';
 import { buildPortfolioAiSnapshotFromPage } from '@/lib/portfolio-ai/fromPositions';
 import { redactUnsupportedFigures, PORTFOLIO_AI_STALE_MS, type PortfolioAiSnapshot, type PortfolioAiTone } from '@/lib/portfolio-ai/snapshot';
@@ -5254,15 +5255,34 @@ function ChatThread({ initialContext, systemPrompt, placeholder, th, suggestionC
   }, [messages]);
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (files.length === 0) return;
+    if (picked.length === 0) return;
+    // PDF-ATTACH-0001: a PDF becomes page images first, then goes down the same image path as a screenshot.
+    const pdfs = picked.filter(isPdfFile);
+    const files = picked.filter(f => !isPdfFile(f));
     const validationError = validateChatImageSelection(pendingImages, files);
     if (validationError) {
       setAttachmentError(validationError);
       return;
     }
     setAttachmentError(null);
+    const pdfImages: { base64: string; mediaType: string; preview: string; name: string; size: number }[] = [];
+    const notes: string[] = [];
+    let slots = MAX_CHAT_IMAGES - pendingImages.length - files.length;
+    for (const pdf of pdfs) {
+      try {
+        const { pages, plan } = await renderPdfPages(pdf, slots);
+        if (pages.length === 0) { notes.push(`${pdf.name}: no room left (up to ${MAX_CHAT_IMAGES} images per question).`); continue; }
+        pdfImages.push(...pages);
+        slots -= pages.length;
+        const note = pdfPagesNote(pdf.name, plan);
+        if (note) notes.push(note);
+      } catch (cause) {
+        notes.push(cause instanceof Error ? cause.message : `${pdf.name} could not be read.`);
+      }
+    }
+    if (notes.length > 0) setAttachmentError(notes.join(' '));
     const images = await Promise.all(files.map(file => new Promise<{ base64: string; mediaType: string; preview: string; name: string; size: number }>((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error(`Unable to read ${file.name}`));
@@ -5276,7 +5296,8 @@ function ChatThread({ initialContext, systemPrompt, placeholder, th, suggestionC
       setAttachmentError(cause instanceof Error ? cause.message : 'Unable to read attachments');
       return [];
     });
-    if (images.length > 0) setPendingImages(current => [...current, ...images]);
+    const added = [...pdfImages, ...images];
+    if (added.length > 0) setPendingImages(current => [...current, ...added]);
   };
 
   const send = async (textOverride?: string) => {
@@ -5415,11 +5436,11 @@ function ChatThread({ initialContext, systemPrompt, placeholder, th, suggestionC
         {attachmentError && <p role="alert" className="text-[10px] text-red-400">{attachmentError}</p>}
         <div className="flex items-end gap-2">
           {/* Hidden file input */}
-          <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={event => void handleImageSelect(event)} />
+          <input ref={fileInputRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={event => void handleImageSelect(event)} />
           {/* Attach button */}
           <button onClick={() => fileInputRef.current?.click()} disabled={loading}
-            title="Attach up to 5 images"
-            aria-label="Attach images"
+            title="Attach up to 5 images or PDF pages"
+            aria-label="Attach images or a PDF"
             className={`shrink-0 w-8 h-8 rounded-xl border ${th.border} ${th.textFaint} hover:border-indigo-500 hover:text-indigo-400 disabled:opacity-40 flex items-center justify-center transition-colors`}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>

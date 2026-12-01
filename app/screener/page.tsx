@@ -1,6 +1,7 @@
 // path: app/screener/page.tsx
 
 'use client';
+import { isPdfFile, renderPdfPages } from '@/lib/ai/pdfAttachments';
 import { AppHeader } from '@/components/nav/AppHeader';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
@@ -5547,7 +5548,20 @@ function useStockResearch(symbol: string, tradeContext: string | undefined, risk
 
   const handleImageFile = async (file: File) => {
     setImageError('');
-    if (!file.type.startsWith('image/')) { setImageError('Only image files are supported'); return; }
+    if (isPdfFile(file)) {
+      // PDF-ATTACH-0001: one image slot, so a PDF contributes its first page.
+      try {
+        const { pages, plan } = await renderPdfPages(file, 1);
+        if (pages.length === 0) { setImageError(`${file.name} has no pages to read.`); return; }
+        setAttachedImage({ dataUrl: pages[0].preview, mediaType: pages[0].mediaType, data: pages[0].base64, name: pages[0].name });
+        const total = plan.render + plan.skipped;
+        if (total > 1) setImageError(`${file.name}: using page 1 of ${total}. Attach other pages as separate files.`);
+      } catch (cause) {
+        setImageError(cause instanceof Error ? cause.message : `${file.name} could not be read.`);
+      }
+      return;
+    }
+    if (!file.type.startsWith('image/')) { setImageError('Only images and PDFs are supported'); return; }
     if (file.size > 8 * 1024 * 1024) { setImageError('Image must be under 8MB'); return; }
     try {
       const { mediaType, data } = await readImageFileAsBase64(file);
@@ -5708,7 +5722,7 @@ function StockResearchPanel({ symbol, th, research }: {
         <div className="flex gap-2">
           <input
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf,.pdf"
             ref={imageInputRef}
             className="hidden"
             onChange={e => {
@@ -5719,7 +5733,7 @@ function StockResearchPanel({ symbol, th, research }: {
           />
           <button
             onClick={() => imageInputRef.current?.click()}
-            title="Attach a chart image"
+            title="Attach a chart image or a PDF"
             className={`text-[12px] px-2 py-1.5 border ${th.border} ${th.textFaint} rounded-lg hover:border-indigo-500 hover:text-indigo-400 transition-colors shrink-0`}>
             📎
           </button>

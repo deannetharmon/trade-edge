@@ -1,6 +1,8 @@
 // app/engine/page.tsx
 
 'use client';
+
+import { isPdfFile, renderPdfPages } from '@/lib/ai/pdfAttachments';
 import { AppHeader } from '@/components/nav/AppHeader';
 import { THEMES, ACCENTS, Theme, Accent, LS_THEME, LS_ACCENT, getSavedTheme, getSavedAccent, applyAccent, injectAccentStyle } from '@/lib/theme';
 import { RsiStrip } from '@/components/RsiStrip';
@@ -2218,6 +2220,14 @@ function EngineAdvisor({ data, watchlist, th }: { data: EngineData; watchlist: s
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (isPdfFile(file)) {
+      // PDF-ATTACH-0001: one image slot, so a PDF contributes its first page.
+      e.target.value = '';
+      void renderPdfPages(file, 1)
+        .then(({ pages }) => { if (pages[0]) setPendingImage({ base64: pages[0].base64, mediaType: pages[0].mediaType, preview: pages[0].preview }); })
+        .catch(() => { /* an unreadable PDF attaches nothing; the picker can be opened again */ });
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result as string;
@@ -2366,7 +2376,7 @@ function EngineAdvisor({ data, watchlist, th }: { data: EngineData; watchlist: s
         )}
         <div className="flex items-end gap-2">
           {/* Hidden file input */}
-          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelect} />
+          <input ref={fileInputRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" onChange={handleImageSelect} />
           {/* Attach button */}
           <button onClick={() => fileInputRef.current?.click()} disabled={loading}
             title="Attach image"
