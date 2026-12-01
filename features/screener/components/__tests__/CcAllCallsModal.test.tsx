@@ -204,4 +204,36 @@ describe('CcAllCallsModal', () => {
       expect(screen.getByTestId('cc-all-calls-rows')).toBeTruthy();
     });
   });
+
+  describe('CC-VERDICT-0001 new grades (flag)', () => {
+    it('is OFF by default: no verdict cells, the old chips stay, and the toggle says OFF', async () => {
+      window.localStorage.removeItem('te-cc-verdict');
+      await open(makeDeps());
+      expect(screen.getByTestId('cc-verdict-toggle').textContent).toBe('New grades: OFF');
+      expect(screen.queryByTestId('cc-verdict-55')).toBeNull();
+      expect(screen.queryByTestId('cc-verdict-note')).toBeNull();
+    });
+    it('ON: every row gets a plain grade, the loss in dollars, and a separate ? that explains it; ordering is untouched', async () => {
+      window.localStorage.setItem('te-cc-verdict', 'on');
+      await open(makeDeps());
+      expect(screen.getByTestId('cc-verdict-note').textContent).toContain('Ordering still follows the old rules');
+      for (const s of [53, 55, 57]) expect(screen.getByTestId(`cc-verdict-${s}`).getAttribute('data-grade')).toBe('poor');
+      expect(screen.getByTestId('cc-verdict-55').textContent).toContain('Below your cost: −$2,609');
+      expect(screen.getByTestId('cc-verdict-55').querySelector('[data-chip="spread"]')).toBeTruthy(); // 0.06/0.91 = 6.6%, OK
+      expect(screen.getAllByRole('button', { name: 'What Poor means' })).toHaveLength(3);
+      await userEvent.click(screen.getAllByRole('button', { name: 'What Poor means' })[0]);
+      expect(screen.getByRole('note').textContent).toContain('You can still sell it');
+      expect(screen.queryByRole('button', { name: 'Review order' })).toBeNull();
+      window.localStorage.removeItem('te-cc-verdict');
+    });
+    it('the toggle flips the flag and the grades appear without a reload', async () => {
+      window.localStorage.removeItem('te-cc-verdict');
+      await open(makeDeps());
+      await userEvent.click(screen.getByTestId('cc-verdict-toggle'));
+      expect(screen.getByTestId('cc-verdict-55')).toBeTruthy();
+      expect(window.localStorage.getItem('te-cc-verdict')).toBe('on');
+      await userEvent.click(screen.getByTestId('cc-verdict-toggle'));
+      expect(screen.queryByTestId('cc-verdict-55')).toBeNull();
+    });
+  });
 });

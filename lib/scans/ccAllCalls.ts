@@ -67,6 +67,8 @@ export interface CcAllRow {
   isPick: boolean;
   /** The plain-words line for a below-cost row (CC-LOTS-0001), when the lots are proven. */
   lotLossLine: string | null;
+  /** CC-VERDICT-0001: dollars made or lost if called, premium included, on the shares delivered first; null when the lots are not proven or the row is not below cost. */
+  resultIfCalled: number | null;
 }
 
 export interface CcAllInput {
@@ -107,9 +109,11 @@ export function buildCcAllRows(i: CcAllInput): CcAllRow[] {
     const payTotal = wide ? cents((r.bid as number) * 100) : collect;
     if (twoSided && payTotal !== null && payTotal < minPay) reasons.push('pays_under');
     let lotLossLine: string | null = null;
+    let resultIfCalled: number | null = null;
     if (belowCost && i.lots && mid !== null) {
       const l = computeCcLotLoss({ lots: i.lots, strike: r.strike, premiumPerShare: mid, contracts: 1 });
       lotLossLine = l ? ccLotLossLine(l) : null;
+      resultIfCalled = l ? l.gainWithPremium : null;
     }
     out.push({
       expiration: r.expiration, dte: i.dte, strike: r.strike, occSymbol: r.occSymbol, bid: r.bid, ask: r.ask, mid, collect,
@@ -119,7 +123,7 @@ export function buildCcAllRows(i: CcAllInput): CcAllRow[] {
       popPct: r.delta === null ? null : ccPopPct(r.delta),
       gapCents: twoSided ? Math.round(((r.ask as number) - (r.bid as number)) * 100) : null,
       openInterest: typeof r.openInterest === 'number' ? r.openInterest : null,
-      reasons, belowCost, isPick: reasons.length === 0, lotLossLine,
+      reasons, belowCost, isPick: reasons.length === 0, lotLossLine, resultIfCalled,
     });
   }
   return out.sort((a, b) => a.strike - b.strike);
