@@ -52,9 +52,14 @@ describe('ROTATION-0009 decision panel', () => {
     expect(box).toHaveTextContent('WHAT THIS MEANS');
     expect(box).toHaveTextContent('QQQ has been under its 200-day average (its long-term trend line)');
     expect(box).toHaveTextContent('not a forecast');
-    expect(screen.getByTestId('rotation-howto')).toHaveTextContent('each row is what your $10,375 becomes');
-    await waitFor(() => expect(screen.getByTestId('rotation-plain')).toHaveTextContent('Your floor sells you out in about'));
-    expect(screen.getByTestId('rotation-plain')).toHaveTextContent('Over the next 6 months');
+    expect(screen.getByTestId('rotation-howto')).toHaveTextContent('what your $10,375 becomes if you pick it');
+    await waitFor(() => expect(screen.getByTestId('rotation-plain')).toHaveTextContent('your floor sells you out in about'));
+    expect(screen.getByTestId('rotation-plain-lead')).toHaveTextContent('Next 6 months');
+    expect(screen.getByTestId('rotation-plain-lead')).not.toHaveTextContent('has to rise about'); // 0019: the working is under More
+    expect(screen.getByTestId('rotation-plain-more')).toHaveTextContent('has to rise about');
+    expect((screen.getByTestId('rotation-plain-more') as HTMLDetailsElement).open).toBe(false);
+    expect((screen.getByTestId('rotation-howmade') as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByTestId('rotation-howmade')).toHaveTextContent('treat TQQQ as exactly 3× QQQ');
   });
 
   it('ROTATION-0017: a hold-verdict card counts shares from the price (not "buy about 0"), and a missing quote says so', async () => {

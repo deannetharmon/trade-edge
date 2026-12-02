@@ -15,7 +15,7 @@ import { buildOutlook, type Outlook } from '@/lib/rotation/rotationOutlook';
 import { simulateChoices, type ChoiceOdds } from '@/lib/rotation/rotationChoices';
 import { expectedDragPctPerYear, type Bar } from '@/lib/rotation/rotationSignals';
 import type { RotationVerdict } from '@/lib/rotation/rotationVerdict';
-import { plainSummary } from '@/lib/rotation/rotationPlain';
+import { plainSections } from '@/lib/rotation/rotationPlain';
 import { RotationGlossary } from './RotationGlossary';
 
 const YEARS = 10;
@@ -75,7 +75,7 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
 
   const six = outlook?.compare.none.find(r => r.days === DAYS) ?? null;
   const ep = outlook?.analogs.horizons.find(h => h.days === DAYS) ?? null;
-  const plain = plainSummary({
+  const plain = plainSections({
     base, leveraged: lev, multiple: sc.multiple, stopFloorPct: rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct, stopKind: verdict.stopKind ?? null,
     down, lossPct: sc.lossPct, paid: sc.paid, floorIn, floorPrice: sc.floorPrice, floorDistancePct: sc.floorDistancePct, needBasePctHold: sc.needBasePctHold, needBasePctRotate: sc.needBasePctRotate, hasHalf: half.sellShares > 0, pausedShares,
     odds: odds ? { sellAll: odds.sellAll, hold: odds.hold, holdStopped: odds.holdStopped } : null,
@@ -102,10 +102,14 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
         : <p className="text-sm text-white/80">You are ahead on {lev} ({money(sc.value - sc.paid)} over what you paid).</p>}
       <div className="mt-2 rounded border border-sky-400/30 bg-sky-500/5 p-3 text-sm text-white/85" data-testid="rotation-plain">
         <div className="mb-1 text-xs font-semibold tracking-wide text-sky-200">WHAT THIS MEANS</div>
-        <ul className="list-disc space-y-1 pl-5">{plain.map(l => <li key={l}>{l}</li>)}</ul>
-        <RotationGlossary />
+        <ul className="list-disc space-y-1 pl-5" data-testid="rotation-plain-lead">{plain.lead.map(l => <li key={l}>{l}</li>)}</ul>
+        <details className="mt-2 text-xs text-white/70" data-testid="rotation-plain-more">
+          <summary className="cursor-pointer">More: how far it has to rise, where the floor is, what the words mean</summary>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-white/80">{plain.more.map(l => <li key={l}>{l}</li>)}</ul>
+          <RotationGlossary />
+        </details>
       </div>
-      <p className="mt-3 text-white/50" data-testid="rotation-howto">How to read the table: each row is what your {money(sc.value)} becomes if you pick that choice and then {base} moves 10% either way. {lev} moves about {sc.multiple}× as much as {base}, which is why holding it swings more.</p>
+      <p className="mt-3 text-white/50" data-testid="rotation-howto">Each row: what your {money(sc.value)} becomes if you pick it and then {base} moves 10% either way. {lev} moves about {sc.multiple}× as much as {base}.</p>
       <table className="mt-2 w-full text-left">
         <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Your choice</th><th className="text-right font-normal">If {base} falls 10%</th><th className="text-right font-normal">If {base} rises 10%</th><th className="text-right font-normal">{down ? 'Back to cost' : 'Above today'} in 6 months*</th><th /></tr></thead>
         <tbody>{rows.map(r => (
@@ -117,7 +121,11 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
       </table>
       {blocked && <p role="status" className="mt-2 text-amber-300" data-testid="rotation-call-block">{blocked.note}</p>}
       {!baseQuote && <p role="status" className="mt-2 text-amber-300" data-testid="rotation-no-quote">{base} price unavailable right now, so share counts are not shown. Refresh in a moment.</p>}
-      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}The dollar columns treat {lev} as exactly {sc.multiple}× {base} and leave out decay on the way, so real results are a little lower. Not a forecast. Preview shows the orders first; nothing is sent until you confirm each step.</p>
+      <p className="mt-2 text-white/40">*Chance from a day-by-day simulation if {base} goes nowhere on average. Not a forecast. Preview shows the orders first; nothing is sent until you confirm each step.</p>
+      <details className="mt-1 text-white/40" data-testid="rotation-howmade">
+        <summary className="cursor-pointer">How these numbers are made</summary>
+        <p className="mt-1">{floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}The dollar columns treat {lev} as exactly {sc.multiple}× {base} and leave out decay on the way, so real results are a little lower.</p>
+      </details>
     </div>
   );
 }

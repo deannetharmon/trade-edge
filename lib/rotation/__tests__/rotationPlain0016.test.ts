@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLOSSARY, plainSummary, type PlainInput } from '../rotationPlain';
+import { GLOSSARY, plainSections, plainSummary, type PlainInput } from '../rotationPlain';
 
 const base: PlainInput = {
   base: 'NVDA', leveraged: 'NVDL', multiple: 2, stopFloorPct: 35, stopKind: 'both', down: true, lossPct: 49.5, paid: 2800, floorIn: false, hasHalf: true, floorPrice: 18.2, floorDistancePct: 0, needBasePctHold: 49, needBasePctRotate: 98,
@@ -21,13 +21,12 @@ describe('ROTATION-0016 plain summary', () => {
   });
   it('compares hold and sell with the same chances the table shows', () => {
     const t = text();
-    expect(t).toContain('Hold NVDL: about 12% chance of getting back to your $2,800, and about 61% chance of losing another 25% or more.');
-    expect(t).toContain('Sell to NVDA: about 6% chance of getting back, and about 40% chance of losing another 25% or more.');
+    expect(t).toContain('Hold NVDL: about 12% to get back to $2,800, about 61% to lose another 25% or more. Sell to NVDA: about 6% to get back, about 40% to lose another 25% or more.');
     expect(t).not.toMatch(/about an? \d/); // "a 11%" read wrong
   });
   it('with the floor still in force it says how often the floor sells you, not the no-floor risk', () => {
     const t = text({ floorIn: true, stopKind: 'trend', odds: { sellAll: 0.03, hold: 0.05, holdStopped: 0.95 } });
-    expect(t).toContain('Your floor sells you out in about 95% of cases');
+    expect(t).toContain('your floor sells you out in about 95% of cases');
     expect(t).not.toContain('losing another 25%');
   });
   it('waits for the odds instead of guessing, and still says the rest', () => {
@@ -38,7 +37,7 @@ describe('ROTATION-0016 plain summary', () => {
   });
   it('calls past stops a small sample, and the half sale the in-between', () => {
     const t = text();
-    expect(t).toContain('In 8 past stops on NVDA, it was higher 6 months later in 5 of them');
+    expect(t).toContain('In 8 past stops on NVDA, it was higher 6 months later in 5.');
     expect(t).toContain('That is a small sample');
     const many = text({ history: { n: 21, higher: 15 } });
     expect(many).toContain('In 21 past stops'); expect(many).not.toContain('small sample'); expect(many).toContain('often overlap in time');
@@ -62,6 +61,16 @@ describe('ROTATION-0016 plain summary', () => {
   it('ROTATION-0018: the recovery line rounds to one decimal and does not point at "above"', () => {
     expect(text({ needBasePctHold: 17.5123, needBasePctRotate: 52.5234 })).toContain('about 17.5% if you hold NVDL, but about 52.5% if you sell to NVDA');
     expect(text()).not.toContain('rule above');
+  });
+  it('ROTATION-0019: the card shows a short lead and keeps the working under More', () => {
+    const { lead, more } = plainSections(base);
+    expect(lead.length).toBeLessThanOrEqual(5);
+    expect(lead.join(' ')).toContain('Both of your sell rules fired');
+    expect(lead.join(' ')).toContain('Hold NVDL: about 12%');
+    expect(lead[lead.length - 1]).toContain('not a forecast');
+    expect(lead.join(' ')).not.toContain('has to rise about'); // the recovery maths is working, not the decision
+    expect(more.join(' ')).toContain('has to rise about'); expect(more.join(' ')).toContain('already down when you started tracking it'); expect(more.join(' ')).toContain('Selling half is the in-between');
+    expect([...lead, ...more]).toEqual(plainSummary(base));
   });
   it('always ends on math and history, not a forecast', () => {
     expect(text({ odds: null, risk: null, history: null, hasHalf: false })).toMatch(/math and history, not a forecast/);
