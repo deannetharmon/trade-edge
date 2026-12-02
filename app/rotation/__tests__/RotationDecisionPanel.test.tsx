@@ -26,18 +26,23 @@ describe('ROTATION-0009 decision panel', () => {
     const all = screen.getByTestId('rotation-choice-sell-all'); const half = screen.getByTestId('rotation-choice-sell-half'); const hold = screen.getByTestId('rotation-choice-hold');
     expect(all).toHaveTextContent('Sell 200 TQQQ, buy about 15 QQQ');
     expect(half).toHaveTextContent('Sell 100 TQQQ'); expect(half).toHaveTextContent('keep 100 TQQQ');
+    expect(hold).toHaveTextContent('Hold TQQQ, floor stays');
     expect(hold).toHaveTextContent('Your floor sells it at $51.19, 1.32% from today');
-    // dollars at -10% / +10%: hold is the 3x move, rotate the 1x move, half is in between
-    expect(hold).toHaveTextContent('$7,262'); expect(hold).toHaveTextContent('$13,488');
+    // dollars at -10% / +10%: hold is the 3x move but never below the floor sale ($51.19 x 200), rotate the 1x move, half is in between
+    expect(hold).toHaveTextContent('$10,238'); expect(hold).not.toHaveTextContent('$7,262'); expect(hold).toHaveTextContent('$13,488');
     expect(all).toHaveTextContent('$9,338'); expect(all).toHaveTextContent('$11,413');
-    expect(half).toHaveTextContent('$8,300'); expect(half).toHaveTextContent('$12,451');
+    expect(half).toHaveTextContent('$9,788'); expect(half).toHaveTextContent('$12,451');
     for (const el of [all, half, hold]) { expect(el.className).not.toMatch(/emerald|selected|ring/); expect(el.querySelector('input,button')).toBeNull(); }
     // the chance of being back at cost fills in once the history loads; the 3x fund has the better chance, half sits between
     await waitFor(() => expect(within(hold).queryByText('…')).toBeNull());
     const pct = (el: HTMLElement) => { const t = el.querySelectorAll('td')[3].textContent ?? ''; return t.startsWith('<') ? 0 : parseInt(t, 10); };
+    await waitFor(() => expect(hold).toHaveTextContent('The floor sells you in about'));
+    expect(screen.getByTestId('rotation-decision')).toHaveTextContent(/Waiting also costs decay: about \d+% a year/);
+    expect(screen.getByTestId('rotation-decision')).toHaveTextContent('in the chances, not in the dollar columns');
+    const sold = Number((hold.textContent ?? '').match(/sells you in about (\d+)%/)?.[1]);
+    expect(sold).toBeGreaterThan(80); // a floor 1.3% away sells almost every path within six months
     const h = pct(hold); const m = pct(half); const a = pct(all);
-    expect(h).toBeGreaterThan(a);
-    expect(m).toBeGreaterThanOrEqual(a); expect(m).toBeLessThanOrEqual(h);
+    expect(h).toBeLessThan(10); expect(m).toBeLessThan(10); expect(a).toBeLessThan(10);
   });
 
   it('says the odds are math, not a forecast, and what the app can send', () => {
@@ -50,7 +55,7 @@ describe('ROTATION-0009 decision panel', () => {
   it('shows a dash for the chance when the history cannot be loaded, and the rest still shows', async () => {
     render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => null} now={() => NOW} />);
     await waitFor(() => expect(within(screen.getByTestId('rotation-choice-hold')).getByText('—')).toBeInTheDocument());
-    expect(screen.getByTestId('rotation-choice-hold')).toHaveTextContent('$7,262');
+    expect(screen.getByTestId('rotation-choice-hold')).toHaveTextContent('$10,238');
   });
 
   it('a stop on a position that is ahead has no loss line, and compares the chance of staying above today', async () => {
@@ -76,5 +81,17 @@ describe('ROTATION-0009 decision panel', () => {
     await waitFor(() => expect(fetchBars).toHaveBeenCalledTimes(1));
     rerender(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={fetchBars} now={() => NOW + 1000} />);
     expect(fetchBars).toHaveBeenCalledTimes(1);
+  });
+
+  it('a position already past its floor labels Hold as against the rule, with no cap and no floor-sale chance', async () => {
+    const past = { base: 664.63, leveraged: 40 };
+    const v = evaluateRotationVerdict(rot, past, ctx());
+    render(<RotationDecisionPanel rot={rot} prices={past} verdict={v} fetchBars={async () => bars()} now={() => NOW} />);
+    const hold = screen.getByTestId('rotation-choice-hold');
+    expect(hold).toHaveTextContent('Hold TQQQ, against your rule');
+    expect(hold).toHaveTextContent('your rule says sell');
+    await waitFor(() => expect(within(hold).queryByText('…')).toBeNull());
+    expect(hold).not.toHaveTextContent('The floor sells you');
+    expect(screen.getByTestId('rotation-decision')).not.toHaveTextContent('assumes your floor sells');
   });
 });
