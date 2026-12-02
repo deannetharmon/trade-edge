@@ -6,6 +6,10 @@
 // ("11/6 $120P @ $5.47", "75.5P 11/6 @ 3.00", "75P 4.00 11/13"). Anything doubtful fails
 // closed with a reason; this module never guesses a ticker, strike, expiration or strategy.
 //
+// TRADE-LOOKUP-0003: a plain-language pass runs first (normalizePost) and rewrites loose wording into the
+// shapes below: "Dec 18" -> 12/18, "$30 PUT" -> 30P, "entry at $0.85" -> @ $0.85, and separators such as "·".
+// The strict rules after it are unchanged, so anything still doubtful fails closed exactly as before.
+//
 // Tickers must be written in capitals, as the group posts them. A lowercase paste fails closed
 // ("No ticker found") rather than risk reading a word of prose as a symbol.
 //
@@ -30,7 +34,25 @@ const KEYWORDS: Record<string, true> = {
   ROLL: true,
   EVERYONE: true,
   MM: true,
+  // Plain-language words that show up in loosely written posts (TRADE-LOOKUP-0003).
+  ENTRY: true, AT: true, FOR: true, OPEN: true, OPENED: true, SOLD: true, BOT: true, BTO: true, STC: true, BUY: true,
+  LIMIT: true, CREDIT: true, PREMIUM: true, STRIKE: true, EXP: true, EXPIRY: true, EXPIRES: true, DTE: true,
+  ITM: true, OTM: true, ATM: true, TRADE: true, ALERT: true, SHORT: true, WEEKLY: true, MONTHLY: true, CASH: true, SECURED: true,
 };
+
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const MONTH_WORD = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+// "Dec 18", "December 18th", "Dec. 18, 2026", "Dec 18 '26"
+const MONTH_FIRST_RE = new RegExp('\\b' + MONTH_WORD + '\\.?[ \\t]*(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?[ \\t]*(\\d{4})\\b|[ \\t]*[\\u2019\\u0027](\\d{2})\\b)?', 'gi');
+// "18 Dec", "18th of December 2026"
+const DAY_FIRST_RE = new RegExp('(^|[^A-Za-z0-9./$])(\\d{1,2})(?:st|nd|rd|th)?[ \\t]+(?:of[ \\t]+)?' + MONTH_WORD + '\\b\\.?(?:,?[ \\t]*(\\d{4})\\b)?', 'gi');
+const NUMERIC_DATE_PROBE_RE = /(^|[^0-9./])\d{1,2}\/\d{1,2}(?![0-9/])/;
+// "$30 PUT", "30 puts", "30-strike call"
+const STRIKE_WORD_RE = /(^|[^A-Za-z0-9./])\$?(\d+(?:\.\d+)?)[ \t]*(?:-?[ \t]*strike[ \t]*)?(puts?|calls?)\b/gi;
+// "PUT $30", "call 45" (only used when no strike token was found above)
+const WORD_STRIKE_RE = /\b(puts?|calls?)[ \t]*:?[ \t]*\$?(\d+(?:\.\d+)?)(?![0-9./%:])/i;
+const PRICE_WORD_BEFORE_RE = /\b(?:at|for|credit|premium|limit|entry|filled?)[ \t]*(?:of|@|:)?[ \t]*\$(\d+(?:\.\d+)?)/gi;
+const PRICE_WORD_AFTER_RE = /\$(\d+(?:\.\d+)?)[ \t]*(?:entry|credit|premium|each|fill|filled|per share)\b/gi;
 
 const STRIKE_RE = /(^|[^A-Za-z0-9.])\$?(\d+(?:\.\d+)?)([PCpc])(?![A-Za-z0-9])/g;
 const STRIKE_PROBE_RE = /(^|[^A-Za-z0-9.])\$?\d+(?:\.\d+)?[PCpc](?![A-Za-z0-9])/;
@@ -65,6 +87,48 @@ function capitalTickers(text: string): string[] {
   return out;
 }
 
+/**
+ * Rewrites loose wording into the compact shapes the parser reads. Pure; changes nothing it does not recognize.
+ * Month names are skipped when the post already has an M/D date, so a ticker such as MAR or NOV is not read as a month.
+ */
+export function normalizePost(text: string): string {
+  let t = text.replace(/[\u00B7\u2022\u2219|\u2016\u2014\u2013]/g, ' '); // middle dots, bullets, bars, dashes used as separators
+  if (!NUMERIC_DATE_PROBE_RE.test(t)) {
+    // One month-and-day is converted. With two ("NOV 30 PUT Dec 18") the one that is not followed by a put/call word wins; still two means leave them, and the parse fails closed.
+    let found = Array.from(t.matchAll(MONTH_FIRST_RE));
+    if (found.length > 1) {
+      const clear = found.filter(function (m) { return !/^[ \t]*(?:[PCpc]\b|puts?\b|calls?\b)/i.test(t.slice((m.index || 0) + m[0].length)); });
+      found = clear.length === 1 ? clear : [];
+    }
+    if (found.length === 1) {
+      const m = found[0]; const month = MONTHS[m[1].slice(0, 3).toLowerCase()];
+      const iso = month + '/' + parseInt(m[2], 10) + (m[3] ? '/' + m[3] : m[4] ? '/' + m[4] : '');
+      t = t.slice(0, m.index || 0) + iso + t.slice((m.index || 0) + m[0].length);
+    }
+    if (!NUMERIC_DATE_PROBE_RE.test(t)) {
+      t = t.replace(DAY_FIRST_RE, function (_m: string, pre: string, day: string, mon: string, y4: string | undefined) {
+        const month = MONTHS[mon.slice(0, 3).toLowerCase()];
+        return pre + month + '/' + parseInt(day, 10) + (y4 ? '/' + y4 : '');
+      });
+    }
+  }
+  if (!STRIKE_PROBE_RE.test(t)) {
+    t = t.replace(STRIKE_WORD_RE, function (_m: string, pre: string, num: string, word: string) {
+      return pre + num + (word.toLowerCase().charAt(0) === 'p' ? 'P' : 'C');
+    });
+  }
+  if (!STRIKE_PROBE_RE.test(t)) {
+    const wm = WORD_STRIKE_RE.exec(t);
+    if (wm && parseFloat(wm[2]) >= 1) {
+      t = t.replace(wm[0], (wm[1].toLowerCase().charAt(0) === 'p' ? ' ' + wm[2] + 'P' : ' ' + wm[2] + 'C') + ' ');
+    }
+  }
+  if (!/@\s*\$?\d/.test(t)) {
+    t = t.replace(PRICE_WORD_BEFORE_RE, ' @ $$$1').replace(PRICE_WORD_AFTER_RE, ' @ $$$1');
+  }
+  return t;
+}
+
 export function parsePost(rawText: string): ParseResult {
   const text = (rawText || '').replace(/\r/g, '');
   if (text.trim() === '') return { kind: 'unreadable', reason: 'Nothing was pasted.' };
@@ -81,6 +145,7 @@ export function parsePost(rawText: string): ParseResult {
     cleaned = cleaned.replace(FULL_TIMESTAMP_RE, ' ');
   }
   cleaned = cleaned.replace(TIME_ONLY_RE, ' ').replace(/@everyone/gi, ' ').replace(/@here/gi, ' ');
+  cleaned = normalizePost(cleaned);
 
   const lines = cleaned
     .split('\n')

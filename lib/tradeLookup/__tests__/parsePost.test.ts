@@ -177,3 +177,40 @@ describe('parsePost: fails closed', () => {
     expect(unreadable('SOXL 11/6 120P COVERED CALLS')).toMatch(/says covered call but the strike is a put/);
   });
 });
+
+describe('parsePost: loosely written posts (TRADE-LOOKUP-0003)', () => {
+  it('MSFU $30 PUT · Dec 18 @ $0.85 entry', () => {
+    const c = contract('MSFU $30 PUT · Dec 18 @ $0.85 entry');
+    expect(c).toMatchObject({ strategy: 'CSP', ticker: 'MSFU', right: 'P', strike: 30, expiry: { month: 12, day: 18, year: null }, postedPrice: 0.85 });
+  });
+  it('month names in full, with ordinals and a year', () => {
+    expect(contract('Sold MSFU 30 put exp December 18th 2026 for $0.85')).toMatchObject({ ticker: 'MSFU', strike: 30, expiry: { month: 12, day: 18, year: 2026 }, postedPrice: 0.85 });
+    expect(contract('CC NVDA 15 call Jan 16 2027 @ $1.2 premium')).toMatchObject({ strategy: 'CC', strike: 15, expiry: { month: 1, day: 16, year: 2027 }, postedPrice: 1.2 });
+  });
+  it('day before month, and put/call word before the strike', () => {
+    expect(contract('18 Dec $30 PUT MSFU credit $0.85')).toMatchObject({ ticker: 'MSFU', strike: 30, expiry: { month: 12, day: 18 }, postedPrice: 0.85 });
+    expect(contract('Dec 18 PUT $30 MSFU $0.85 entry')).toMatchObject({ ticker: 'MSFU', strike: 30, expiry: { month: 12, day: 18 }, postedPrice: 0.85 });
+  });
+  it('price words: at, for, credit, premium, and a whole-dollar price before "entry"', () => {
+    expect(contract('TQQQ call $75 Dec 18 at $2.10').postedPrice).toBe(2.1);
+    expect(contract('MSFU $30 PUT Dec 18 $1 entry').postedPrice).toBe(1);
+  });
+  it('a ticker that is also a month word is still the ticker', () => {
+    expect(contract('MAR $30 PUT Dec 18 @ 0.85')).toMatchObject({ ticker: 'MAR', strike: 30, expiry: { month: 12, day: 18 } });
+    expect(contract('NOV 30 PUT Dec 18 @ 1.10')).toMatchObject({ ticker: 'NOV', strike: 30, expiry: { month: 12, day: 18 } });
+    expect(contract('NOV 30 PUT 12/18 @ 1.10')).toMatchObject({ ticker: 'NOV', strike: 30, expiry: { month: 12, day: 18 } });
+  });
+  it('the same loose post with a numeric date reads the same', () => {
+    expect(contract('MSFU $30 PUT · 12/18 @ $0.85 entry')).toEqual(contract('MSFU $30 PUT · Dec 18 @ $0.85 entry'));
+  });
+  it('still fails closed: lowercase ticker, two dates, two strikes, no date', () => {
+    expect(unreadable('msfu $30 put dec 18')).toContain('No ticker found');
+    expect(unreadable('MSFU $30 PUT Dec 18 or Jan 15 @ 0.85')).toContain('expiration'); // two month names: nothing is guessed
+    expect(unreadable('MSFU $30 PUT 12/18 or 1/15 @ 0.85')).toContain('Two expirations');
+    expect(unreadable('MSFU $30 PUT $35 PUT Dec 18 @ 0.85')).toContain('Two strikes');
+    expect(unreadable('MSFU $30 PUT @ $0.85 entry')).toContain('No expiration');
+  });
+  it('the existing strict formats are unchanged', () => {
+    expect(contract('NEW CSP SOXL 11/6 $120P @ $5.47')).toMatchObject({ ticker: 'SOXL', strike: 120, expiry: { month: 11, day: 6 }, postedPrice: 5.47 });
+  });
+});
