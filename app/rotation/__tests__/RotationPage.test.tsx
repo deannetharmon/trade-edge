@@ -106,11 +106,11 @@ describe('ROTATION-0002 page', () => {
     expect(document.body).not.toHaveTextContent('3x/2x');
   });
 
-  it('0004d: a holding covered by short calls is BLOCKED, not ROTATE NOW', async () => {
+  it('0004d: a holding covered by short calls is PAUSED, not ROTATE NOW', async () => {
     quoteMap = { ...DEFAULT_QUOTES, NVDL: 40 }; // up 43% on its cost: the rally rule says rotate
     positions = [eq('NVDL', 100, 28), { 'instrument-type': 'Equity Option', symbol: 'NVDL  261218C00030000', 'underlying-symbol': 'NVDL', quantity: 1, 'quantity-direction': 'Short' }];
     render(<RotationPage />);
-    await waitFor(() => expect(screen.getByTestId('rotation-verdict')).toHaveTextContent('BLOCKED'));
+    await waitFor(() => expect(screen.getByTestId('rotation-verdict')).toHaveTextContent('PAUSED'));
     expect(screen.getByTestId('rotation-untracked')).toHaveTextContent('covered by short calls');
     expect(document.body).not.toHaveTextContent('ROTATE NOW');
   });
@@ -176,5 +176,40 @@ describe('ROTATION-0002 page', () => {
     expect(screen.getByTestId('rotation-untracked')).toHaveTextContent('Not tracked yet');
     expect(screen.queryByText('Preview a floor stop')).toBeNull();
     expect(screen.queryByTestId('rotation-candidates')).toBeNull();
+  });
+
+  it('0015: a tracked position with covered calls is PAUSED, the sale it blocks is greyed out and the reason says to close the calls', async () => {
+    positions = [eq('TQQQ', 200, 78.75), { 'instrument-type': 'Equity Option', symbol: 'TQQQ  261218C00060000', 'underlying-symbol': 'TQQQ', quantity: 1, 'quantity-direction': 'Short' }];
+    const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ rotations: [rot] }) })));
+    render(<RotationPage />);
+    expect(await screen.findByTestId('rotation-call-block')).toHaveTextContent('100 of your 200 TQQQ shares are covered by short calls');
+    expect(screen.getByTestId('rotation-verdict')).toHaveTextContent('PAUSED');
+    expect(screen.getByTestId('rotation-headline')).toHaveTextContent('Paused: covered call open on 100 TQQQ');
+    expect(screen.getByRole('button', { name: 'Preview sell all orders' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Preview sell half orders' })).toBeEnabled(); // 100 free shares cover the 100 half
+  });
+
+  it('0015: the rules editor saves the covered-call warning size', async () => {
+    positions = [];
+    const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { saved = JSON.parse(String(init.body)); return { ok: true, json: async () => ({ ok: true }) }; }
+      return { ok: true, json: async () => ({ rotations: [rot] }) };
+    }));
+    render(<RotationPage />);
+    await userEvent.click(await screen.findByText('Rules and guardrails'));
+    const min = screen.getByLabelText('Minimum shares');
+    expect(min).toHaveValue('100');
+    await userEvent.clear(min); await userEvent.type(min, '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Save rules' }));
+    await waitFor(() => expect(saved.rotations[0].minLeveragedShares).toBe(0));
+  });
+
+  it('0015: a covered-call position drops out of the stops-together banner', async () => {
+    positions = [eq('SOXL', 100, 50), eq('NVDL', 100, 60), { 'instrument-type': 'Equity Option', symbol: 'NVDL  261218C00060000', 'underlying-symbol': 'NVDL', quantity: 1, 'quantity-direction': 'Short' }];
+    render(<RotationPage />);
+    await waitFor(() => expect(document.body).toHaveTextContent('Paused: covered call open on 100 NVDL'));
+    expect(screen.queryByTestId('rotation-stops-together')).toBeNull(); // only SOXL has a live stop now
   });
 });

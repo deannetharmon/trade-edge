@@ -21,11 +21,13 @@ const DAYS = 126;
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const pctText = (p: number) => (p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
 
-export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now, onPreview }: {
+export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now, onPreview, blocked }: {
   rot: Rotation; prices: { base: number | null; leveraged: number | null }; verdict: RotationVerdict;
   fetchBars?: (symbol: string, fetchImpl?: typeof fetch, years?: number) => Promise<Bar[] | null>; now?: () => number;
   /** Preview buttons on the Sell all and Sell half rows. Nothing is sent by pressing one; the order flow shows the preview first. */
   onPreview?: (mode: 'all' | 'half') => void;
+  /** Covered calls tie up shares: the sale this blocks is greyed out and the reason is shown under the table. */
+  blocked?: { all: boolean; half: boolean; note: string };
 }) {
   const sc = verdict.scenario;
   const [outlook, setOutlook] = useState<Outlook | null>(null);
@@ -84,9 +86,10 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
           <tr key={r.id} className="border-t border-white/5 align-top" data-testid={`rotation-choice-${r.id}`}>
             <td className="py-1 pr-2"><div className="font-semibold text-white/90">{r.title}</div><div className="text-white/50">{r.what}</div></td>
             <td className="text-right">{money(r.m)}</td><td className="text-right">{money(r.p)}</td><td className="text-right">{cell(r.chance)}</td>
-            <td className="pl-2 text-right">{onPreview && (r.id === 'sell-all' || r.id === 'sell-half') && <button type="button" className="rounded border border-white/20 px-2 py-0.5 text-white/80 hover:text-white" onClick={() => onPreview(r.id === 'sell-all' ? 'all' : 'half')} aria-label={`Preview ${r.title.toLowerCase()} orders`}>Preview</button>}</td>
+            <td className="pl-2 text-right">{onPreview && (r.id === 'sell-all' || r.id === 'sell-half') && <button type="button" disabled={r.id === 'sell-all' ? blocked?.all : blocked?.half} className="rounded border border-white/20 px-2 py-0.5 text-white/80 hover:text-white disabled:opacity-40" onClick={() => onPreview(r.id === 'sell-all' ? 'all' : 'half')} aria-label={`Preview ${r.title.toLowerCase()} orders`}>Preview</button>}</td>
           </tr>))}</tbody>
       </table>
+      {blocked && <p role="status" className="mt-2 text-amber-300" data-testid="rotation-call-block">{blocked.note}</p>}
       <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}Not a forecast. Preview shows the orders first; nothing is sent until you confirm each step.</p>
     </div>
   );

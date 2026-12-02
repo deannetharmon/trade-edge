@@ -62,6 +62,11 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
   const trendStopOn = rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop;
   const floor = rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct;
   const maxRelevers = rot.maxRelevers ?? ROTATION_GUARDRAIL_DEFAULTS.maxRelevers;
+  const minLev = rot.minLeveragedShares ?? ROTATION_GUARDRAIL_DEFAULTS.minLeveragedShares;
+  /** ROTATION-0015: a heads-up, never a block, when a re-lever would buy fewer leveraged shares than the covered-call minimum. Null when it is fine or switched off. */
+  const tooFew = (buyShares: number): string | null => (minLev > 0 && prices.leveraged && prices.leveraged > 0 && buyShares > 0 && buyShares < minLev
+    ? `Heads up: this buys only ${buyShares.toLocaleString('en-US')} ${rot.leveraged} share${buyShares === 1 ? '' : 's'}. You cannot write covered calls on it until you hold ${minLev.toLocaleString('en-US')} (about ${money(minLev * prices.leveraged)}).`
+    : null);
   const value = adv.positionValue ?? 0;
   const paidNow = rot.shares * (rot.leg === 'leveraged' ? rot.legEntryPrice : 0);
   const done = (kind: RotationVerdictKind, headline: string, reasons: string[], advice: RotationAdvice = adv, stop = false): RotationVerdict => {
@@ -123,10 +128,12 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
       return done('WAIT', `Wait: do not return to ${rot.leveraged} yet`, [`${rot.base} is back above its 200-day average, but its volatility is ${Math.round(ctx.baseVolPct)}% a year (the limit is ${HIGH_BASE_VOL_PCT}%). A leveraged fund loses much more to decay when it is this high.`], { ...adv, action: 'HOLD', buy: null });
     }
     const buyShares = Math.floor(value / prices.leveraged);
+    const few = tooFew(buyShares);
     const advice: RotationAdvice = { ...adv, action: 'ROTATE_TO_LEVERAGED', cashOut: null, buy: buyShares ? { symbol: rot.leveraged, shares: buyShares } : null, headline: `Return ${rot.base} → ${rot.leveraged}: trend is back` };
     return done('ROTATE_NOW', advice.headline, [
       `${rot.base} broke its trend earlier and has now closed ${ctx.baseAboveSmaStreak! >= 5 ? '5 or more' : ctx.baseAboveSmaStreak} days in a row at least ${rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct}% above its 200-day average of ${ctx.baseSma200?.toFixed(2)}. The rule says go back into ${rot.leveraged}.`,
       `Sell all of ${rot.base} (about ${money(value)}) and buy about ${buyShares.toLocaleString('en-US')} ${rot.leveraged}.`,
+      ...(few ? [few] : []),
     ], advice);
   }
   if (adv.action === 'ROTATE_TO_LEVERAGED') {
@@ -139,7 +146,8 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
     const count = releversThisCycle(rot);
     if (count >= maxRelevers) blockers.push(`You have re-leveraged ${count} time${count === 1 ? '' : 's'} since the last cash-out. The limit is ${maxRelevers}.`);
     if (blockers.length > 0) return done('WAIT', `Wait: do not re-leverage into ${rot.leveraged} yet`, [...blockers, `The dip rule itself is met: ${adv.lines[0]}`], { ...adv, action: 'HOLD', buy: null });
-    return done('ROTATE_NOW', adv.headline, [...adv.lines, ...note]);
+    const dipFew = tooFew(prices.leveraged && prices.leveraged > 0 ? Math.floor(value / prices.leveraged) : 0);
+    return done('ROTATE_NOW', adv.headline, [...adv.lines.slice(0, 2), ...(dipFew ? [dipFew] : []), ...adv.lines.slice(2), ...note]);
   }
   const trigger = rot.legEntryPrice * (1 - effective.dipPct / 100);
   const held = prices.base ?? 0;

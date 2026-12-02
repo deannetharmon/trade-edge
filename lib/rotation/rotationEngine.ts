@@ -50,11 +50,13 @@ export interface Rotation {
   confirmCloses?: number;
   /** ROTATION-0008: go back into the leveraged fund once the 1x has broken its trend and then closes back above the 200-day average (same buffer and closes). Missing means on. */
   trendReentry?: boolean;
+  /** ROTATION-0013: a re-lever buy must reach at least this many leveraged shares, so covered calls stay possible. 0 turns it off. Missing means the default. */
+  minLeveragedShares?: number;
 }
 
 export const ROTATION_DEFAULTS = { baseAmount: 100_000, rallyPct: 30, dipPct: 10 } as const;
 /** Stop floor: exit the leveraged fund when it is this % below what you paid. Re-lever cap: per cash-out cycle. Trend stop: exit when the 1x closes below its 200-day average. */
-export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true, stopBufferPct: 2, confirmCloses: 2, trendReentry: true } as const;
+export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true, stopBufferPct: 2, confirmCloses: 2, trendReentry: true, minLeveragedShares: 100 } as const;
 
 const nyDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** YYYY-MM-DD on the New York (market) calendar, so a rotation made after 5pm Mountain is not dated tomorrow. */
@@ -232,22 +234,25 @@ export function splitRotationAfterTrim(rot: Rotation, done: LoggedTrim): { kept:
     ...(rot.stopFloorPct != null ? { stopFloorPct: rot.stopFloorPct } : {}), ...(rot.maxRelevers != null ? { maxRelevers: rot.maxRelevers } : {}),
     ...(rot.trendStop != null ? { trendStop: rot.trendStop } : {}), ...(rot.stopBufferPct != null ? { stopBufferPct: rot.stopBufferPct } : {}),
     ...(rot.confirmCloses != null ? { confirmCloses: rot.confirmCloses } : {}), ...(rot.trendReentry != null ? { trendReentry: rot.trendReentry } : {}),
+    ...(rot.minLeveragedShares != null ? { minLeveragedShares: rot.minLeveragedShares } : {}),
   };
   return { kept, added };
 }
 
-export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean; stopBufferPct?: number; confirmCloses?: number; trendReentry?: boolean }
+export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean; stopBufferPct?: number; confirmCloses?: number; trendReentry?: boolean; minLeveragedShares?: number }
 
 /** Changes the rules of a tracked rotation. Returns null when any number is not usable. */
 export function updateRotationRules(rot: Rotation, p: RotationRulesPatch): Rotation | null {
   const ok = p.baseAmount > 0 && p.rallyPct > 0 && p.dipPct > 0 && p.stopFloorPct > 0 && p.stopFloorPct < 100 && Number.isInteger(p.maxRelevers) && p.maxRelevers >= 1 && p.maxRelevers <= 10;
   const bufferOk = p.stopBufferPct == null || (p.stopBufferPct >= 0 && p.stopBufferPct < 20);
   const confirmOk = p.confirmCloses == null || (Number.isInteger(p.confirmCloses) && p.confirmCloses >= 1 && p.confirmCloses <= 5);
-  if (!ok || !bufferOk || !confirmOk) return null;
+  const minOk = p.minLeveragedShares == null || (Number.isInteger(p.minLeveragedShares) && p.minLeveragedShares >= 0 && p.minLeveragedShares <= 100000);
+  if (!ok || !bufferOk || !confirmOk || !minOk) return null;
   return {
     ...rot, baseAmount: p.baseAmount, rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop,
     ...(p.stopBufferPct != null ? { stopBufferPct: p.stopBufferPct } : {}), ...(p.confirmCloses != null ? { confirmCloses: p.confirmCloses } : {}),
     ...(p.trendReentry != null ? { trendReentry: p.trendReentry } : {}),
+    ...(p.minLeveragedShares != null ? { minLeveragedShares: p.minLeveragedShares } : {}),
   };
 }
 
@@ -297,6 +302,7 @@ export function sanitizeRotations(input: unknown): Rotation[] {
       ...(Number.isInteger(r.maxRelevers) && (r.maxRelevers as number) >= 1 && (r.maxRelevers as number) <= 10 ? { maxRelevers: r.maxRelevers as number } : {}),
       ...(typeof r.trendStop === 'boolean' ? { trendStop: r.trendStop } : {}),
       ...(typeof r.trendReentry === 'boolean' ? { trendReentry: r.trendReentry } : {}),
+      ...(Number.isInteger(r.minLeveragedShares) && (r.minLeveragedShares as number) >= 0 && (r.minLeveragedShares as number) <= 100000 ? { minLeveragedShares: r.minLeveragedShares as number } : {}),
       ...(num(r.stopBufferPct) != null && (r.stopBufferPct as number) >= 0 && (r.stopBufferPct as number) < 20 ? { stopBufferPct: r.stopBufferPct as number } : {}),
       ...(Number.isInteger(r.confirmCloses) && (r.confirmCloses as number) >= 1 && (r.confirmCloses as number) <= 5 ? { confirmCloses: r.confirmCloses as number } : {}),
     });

@@ -10,7 +10,7 @@ import { AppHeader } from '@/components/nav/AppHeader';
 import { getAccessToken } from '@/lib/auth/tastytradeToken';
 import { getWheelQuote } from '@/lib/wheel/chainSearch';
 import { getBrokerPositionsRaw } from '@/lib/scans/tastytrade-client';
-import { findRotationCandidates, heldBySymbol, reconcileWithAccount, rotationInputFromCandidate, type HeldPosition, type RotationCandidate } from '@/lib/rotation/rotationCandidates';
+import { coveredSharesBySymbol, findRotationCandidates, heldBySymbol, reconcileWithAccount, rotationInputFromCandidate, type HeldPosition, type RotationCandidate } from '@/lib/rotation/rotationCandidates';
 import { leveragedProduct, relatedLeveragedProducts } from '@/lib/leveragedProductMap';
 import { fetchRotationBars } from '@/lib/rotation/rotationBars';
 import { buildRotationContext, type Bar, type RotationContext } from '@/lib/rotation/rotationSignals';
@@ -146,13 +146,14 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
     baseAmount: String(rot.baseAmount), rallyPct: String(rot.rallyPct), dipPct: String(rot.dipPct),
     stopFloorPct: String(rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct), maxRelevers: String(rot.maxRelevers ?? ROTATION_GUARDRAIL_DEFAULTS.maxRelevers),
     trendStop: rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop, trendReentry: rot.trendReentry ?? ROTATION_GUARDRAIL_DEFAULTS.trendReentry,
+    minLeveragedShares: String(rot.minLeveragedShares ?? ROTATION_GUARDRAIL_DEFAULTS.minLeveragedShares),
     stopBufferPct: String(rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct), confirmCloses: String(rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses),
   });
   const [err, setErr] = useState('');
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV(prev => ({ ...prev, [k]: k === 'trendStop' || k === 'trendReentry' ? e.target.checked : e.target.value }));
   const save = () => {
-    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop, trendReentry: v.trendReentry, stopBufferPct: Number(v.stopBufferPct), confirmCloses: Number(v.confirmCloses) });
-    if (!next) { setErr('Every number must be above zero. The stop floor must be under 100 and re-levers a whole number from 1 to 10, and the stop needs 1 to 5 closes and a buffer under 20%.'); return; }
+    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop, trendReentry: v.trendReentry, minLeveragedShares: Number(v.minLeveragedShares), stopBufferPct: Number(v.stopBufferPct), confirmCloses: Number(v.confirmCloses) });
+    if (!next) { setErr('Every number must be above zero. The stop floor must be under 100 and re-levers a whole number from 1 to 10, and the stop needs 1 to 5 closes and a buffer under 20%. The covered-call warning is a whole number of shares, 0 to turn it off.'); return; }
     setErr(''); onChange(next);
   };
   return (
@@ -164,6 +165,7 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
         <label className="flex flex-col gap-1">Dip rule %<input aria-label="Dip percent" className={`${input} w-16`} value={v.dipPct} onChange={set('dipPct')} /></label>
         <label className="flex flex-col gap-1">Stop floor %<input aria-label="Stop floor percent" className={`${input} w-16`} value={v.stopFloorPct} onChange={set('stopFloorPct')} /></label>
         <label className="flex flex-col gap-1">Max re-levers per cycle<input aria-label="Max re-levers" className={`${input} w-16`} value={v.maxRelevers} onChange={set('maxRelevers')} /></label>
+        <label className="flex flex-col gap-1">Warn if re-lever is under (shares)<input aria-label="Minimum shares" className={`${input} w-16`} value={v.minLeveragedShares} onChange={set('minLeveragedShares')} /></label>
         <label className="flex flex-col gap-1">Stop buffer %<input aria-label="Stop buffer percent" className={`${input} w-16`} value={v.stopBufferPct} onChange={set('stopBufferPct')} /></label>
         <label className="flex flex-col gap-1">Closes in a row<input aria-label="Closes in a row" className={`${input} w-16`} value={v.confirmCloses} onChange={set('confirmCloses')} /></label>
         <label className="flex items-center gap-1"><input type="checkbox" aria-label="Trend stop" checked={v.trendStop} onChange={set('trendStop')} /> Exit when {rot.base} closes below its 200-day average</label>
@@ -176,10 +178,14 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
   );
 }
 
-function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete, preview }: { preview?: { onTrack: () => void; coveredShares: number }; rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation, added?: Rotation) => void; onDelete: () => void }) {
+function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete, preview, covered }: { covered?: number; preview?: { onTrack: () => void; coveredShares: number }; rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation, added?: Rotation) => void; onDelete: () => void }) {
   const [request, setRequest] = useState<{ mode: 'all' | 'half'; nonce: number } | undefined>(undefined);
   const verdict = evaluateRotationVerdict(rot, prices, ctx);
   const advice = verdict.advice;
+  // ROTATION-0013: shares tied up by short calls cannot be sold. Rotating waits until the calls are closed.
+  const coveredShares = preview ? preview.coveredShares : Math.min(covered ?? 0, rot.shares);
+  const freeShares = rot.shares - coveredShares;
+  const callBlock = coveredShares > 0 && verdict.kind === 'ROTATE_NOW' ? { all: freeShares < rot.shares, half: freeShares < Math.floor(rot.shares / 2), note: `${coveredShares.toLocaleString('en-US')} of your ${rot.shares.toLocaleString('en-US')} ${currentSymbol(rot)} shares are covered by short calls, so they cannot be sold. Close or roll the calls first, then rotate.` } : undefined;
   const sync = held ? reconcileWithAccount(rot, held) : null;
   const [logging, setLogging] = useState(false);
   const [sold, setSold] = useState(''); const [bought, setBought] = useState(''); const [boughtShares, setBoughtShares] = useState('');
@@ -187,7 +193,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
   const heldPrice = toBase ? prices.leveraged : prices.base;
   const newPrice = toBase ? prices.base : prices.leveraged;
   const lossStop = verdict.kind === 'ROTATE_NOW' && verdict.realizedLoss > 0;
-  const toneSet = lossStop ? { border: 'border-amber-500/60', chip: 'bg-amber-500 text-black' } : VERDICT_TONE[verdict.kind];
+  const toneSet = callBlock ? VERDICT_TONE.HOLD : lossStop ? { border: 'border-amber-500/60', chip: 'bg-amber-500 text-black' } : VERDICT_TONE[verdict.kind];
   const tone = toneSet.border;
   const [okLoss, setOkLoss] = useState(false);
 
@@ -214,8 +220,8 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="text-xs text-white/50">{rot.leveraged} ↔ {rot.base} · keep {money(verdict.effectiveBase)} in{verdict.effectiveBase < rot.baseAmount ? ' (all you hold)' : ''} · rally {rot.rallyPct}% · dip {rot.dipPct}%</div>
-          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${toneSet.chip}`} data-testid="rotation-verdict">{preview && preview.coveredShares > 0 ? 'BLOCKED' : VERDICT_LABEL[verdict.kind]}</span>
-          <h3 className="mt-1 text-base font-bold text-white" data-testid="rotation-headline">{verdict.headline}</h3>
+          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${toneSet.chip}`} data-testid="rotation-verdict">{callBlock ? 'PAUSED' : VERDICT_LABEL[verdict.kind]}</span>
+          <h3 className="mt-1 text-base font-bold text-white" data-testid="rotation-headline">{callBlock ? `Paused: covered call open on ${coveredShares.toLocaleString('en-US')} ${currentSymbol(rot)}` : verdict.headline}</h3>
         </div>
         <div className="text-right text-xs text-white/60">
           <div>Holding {rot.shares.toLocaleString('en-US')} {currentSymbol(rot)}{advice.positionValue != null ? ` = ${money(advice.positionValue)}` : ''}</div>
@@ -225,7 +231,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       </div>
       {verdict.scenario ? (
         <>
-          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={preview ? undefined : mode => setRequest({ mode, nonce: Date.now() })} />
+          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={preview ? undefined : mode => setRequest({ mode, nonce: Date.now() })} blocked={callBlock} />
           <details className="mt-3 text-xs text-white/60" data-testid="rotation-details">
             <summary className="cursor-pointer">Details: the reasons, odds, history and backtest</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
@@ -245,7 +251,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       )}
       {preview ? (
         <div className="mt-3 rounded border border-white/10 bg-black/20 p-3 text-xs text-white/70" data-testid="rotation-untracked">
-          {preview.coveredShares > 0 && <p className="mb-2 text-amber-300">BLOCKED: {preview.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Selling them would leave those calls uncovered.</p>}
+          {preview.coveredShares > 0 && <p className="mb-2 text-white/70">Paused: {preview.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Rotation resumes when the calls are closed.</p>}
           <p className="mb-2">Not tracked yet. Track it to turn on the order buttons, the floor stop and the history. Tracking only records what you hold and what it cost.</p>
           <button onClick={preview.onTrack} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500">Track this</button>
         </div>
@@ -341,6 +347,7 @@ export default function RotationPage() {
     })();
   }, []);
   const held = useMemo(() => (rawPositions ? heldBySymbol(rawPositions) : null), [rawPositions]);
+  const coveredMap = useMemo(() => (rawPositions ? coveredSharesBySymbol(rawPositions) : {}), [rawPositions]);
   const candidates = useMemo(() => (rawPositions ? findRotationCandidates(rawPositions, rotations) : []), [rawPositions, rotations]);
   const trackCandidate = (c: RotationCandidate) => { if (c.avgCost) void persist([...rotations, createRotation(rotationInputFromCandidate(c))]); };
 
@@ -394,8 +401,9 @@ export default function RotationPage() {
   const pending = judged.filter(j => !(j.trial && !j.checking && j.verdict));
   // ROTATION-0004d: stops that fire together are one signal (the whole market under its 200-day line), not separate decisions.
   const stopNames = [
-    ...rotations.filter(r => evaluateRotationVerdict(r, { base: quotes[r.base] ?? null, leveraged: quotes[r.leveraged] ?? null }, contextFor(r)).stop).map(r => r.leveraged),
-    ...candidates.filter(c => c.leg === 'leveraged' && judgeCandidate(c).verdict?.stop).map(c => c.heldSymbol),
+    // a position with a covered call open is paused, not a stop to act on
+    ...rotations.filter(r => (coveredMap[currentSymbol(r)] ?? 0) === 0 && evaluateRotationVerdict(r, { base: quotes[r.base] ?? null, leveraged: quotes[r.leveraged] ?? null }, contextFor(r)).stop).map(r => r.leveraged),
+    ...candidates.filter(c => c.leg === 'leveraged' && c.coveredShares === 0 && judgeCandidate(c).verdict?.stop).map(c => c.heldSymbol),
   ];
 
   return (
@@ -419,7 +427,7 @@ export default function RotationPage() {
                   <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/10 p-2 text-sm">
                     <div>
                       <div className="font-semibold text-white">{c.shares.toLocaleString('en-US')} {c.heldSymbol}{c.avgCost ? ` @ ${c.avgCost.toFixed(2)}` : ''} <span className="text-xs font-normal text-white/50">({c.leg === 'leveraged' ? `${multipleOf(c.heldSymbol)} fund, 1x is ${c.base}` : `1x, ${multipleOf(c.leveraged)} partner ${c.leveraged}`})</span></div>
-                      <div className="text-xs text-white/70">{!trial ? 'Cost basis unavailable from the broker. Add it by hand below.' : checking ? 'Checking trend and volatility…' : verdict ? (verdict.kind === 'ROTATE_NOW' && c.coveredShares > 0 ? `BLOCKED: ${verdict.headline}, but ${c.heldSymbol} shares covered by short calls cannot be sold` : `${VERDICT_LABEL[verdict.kind]}: ${verdict.headline}`) : ''}</div>
+                      <div className="text-xs text-white/70">{!trial ? 'Cost basis unavailable from the broker. Add it by hand below.' : checking ? 'Checking trend and volatility…' : verdict ? (verdict.kind === 'ROTATE_NOW' && c.coveredShares > 0 ? `PAUSED: covered call open on ${c.heldSymbol}; rotation resumes when it is closed` : `${VERDICT_LABEL[verdict.kind]}: ${verdict.headline}`) : ''}</div>
                       {c.coveredShares > 0 && <div className="text-xs text-amber-300">{c.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Rotating them would leave those calls uncovered.</div>}
                     </div>
                     <button onClick={() => trackCandidate(c)} disabled={!c.avgCost} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Track this</button>
@@ -437,7 +445,7 @@ export default function RotationPage() {
         {saveError && <p role="alert" className="text-xs text-red-400">{saveError}</p>}
         {quoteError && <p role="alert" className="text-xs text-amber-400">{quoteError}</p>}
         {rotations.map(rot => (
-          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)} ordersEnabled={ordersEnabled}
+          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)} ordersEnabled={ordersEnabled} covered={coveredMap[currentSymbol(rot)] ?? 0}
             onChange={(next, added) => void persist([...rotations.map(r => (r.id === rot.id ? next : r)), ...(added ? [added] : [])])}
             onDelete={() => void persist(rotations.filter(r => r.id !== rot.id))} />
         ))}
