@@ -4,9 +4,9 @@
 
 import type { Bar } from './rotationSignals';
 
-export async function fetchRotationBars(symbol: string, fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<Bar[] | null> {
+export async function fetchRotationBars(symbol: string, fetchImpl: typeof fetch = (...a) => fetch(...a), years = 3): Promise<Bar[] | null> {
   try {
-    const res = await fetchImpl(`/api/chart-history?symbol=${encodeURIComponent(symbol)}&years=3`);
+    const res = await fetchImpl(`/api/chart-history?symbol=${encodeURIComponent(symbol)}&years=${years}`);
     if (!res.ok) return null;
     const payload = (await res.json()) as { closes?: Array<{ t?: number; c?: number }> };
     if (!Array.isArray(payload?.closes)) return null;
