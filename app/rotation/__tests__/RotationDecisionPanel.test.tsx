@@ -53,8 +53,27 @@ describe('ROTATION-0009 decision panel', () => {
     expect(box).toHaveTextContent('QQQ has been under its 200-day average (its long-term trend line)');
     expect(box).toHaveTextContent('not a forecast');
     expect(screen.getByTestId('rotation-howto')).toHaveTextContent('each row is what your $10,375 becomes');
-    await waitFor(() => expect(screen.getByTestId('rotation-plain')).toHaveTextContent('your floor would sell you out in about'));
+    await waitFor(() => expect(screen.getByTestId('rotation-plain')).toHaveTextContent('Your floor sells you out in about'));
     expect(screen.getByTestId('rotation-plain')).toHaveTextContent('Over the next 6 months');
+  });
+
+  it('ROTATION-0017: a hold-verdict card counts shares from the price (not "buy about 0"), and a missing quote says so', async () => {
+    const calm = evaluateRotationVerdict(rot, { base: 664.63, leveraged: 60 }, ctx({ baseAboveSma200: true, baseBelowSmaStreak: 0 }));
+    expect(calm.kind).not.toBe('ROTATE_NOW');
+    const { unmount } = render(<RotationDecisionPanel rot={rot} prices={{ base: 664.63, leveraged: 60 }} verdict={calm} fetchBars={async () => null} now={() => NOW} />);
+    expect(screen.getByTestId('rotation-choice-sell-all')).toHaveTextContent('Sell 200 TQQQ, buy about 18 QQQ');
+    expect(screen.queryByTestId('rotation-no-quote')).toBeNull();
+    unmount();
+    const noQuote = { base: null, leveraged: 51.875 };
+    render(<RotationDecisionPanel rot={rot} prices={noQuote} verdict={evaluateRotationVerdict(rot, noQuote, ctx())} fetchBars={async () => null} now={() => NOW} />);
+    expect(screen.getByTestId('rotation-no-quote')).toHaveTextContent('QQQ price unavailable right now');
+    expect(screen.getByTestId('rotation-choice-sell-all')).toHaveTextContent('QQQ (price unavailable right now)');
+    expect(screen.getByTestId('rotation-decision')).not.toHaveTextContent('buy about 0');
+  });
+
+  it('ROTATION-0017: a position paused by covered calls says so at the top of the plain box', () => {
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => null} now={() => NOW} pausedShares={200} />);
+    expect(screen.getByTestId('rotation-plain')).toHaveTextContent('Paused: 200 of these shares are covered by short calls');
   });
 
   it('ROTATION-0016: the glossary is one tap away and defines decay and the 200-day average', async () => {

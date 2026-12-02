@@ -83,9 +83,11 @@ describe('ROTATION-0002 page', () => {
     }));
     render(<RotationPage />);
     expect(await screen.findByText('Sell TQQQ, buy QQQ: TQQQ is past your loss limit')).toBeInTheDocument();
-    const panel = await screen.findByTestId('rotation-scenarios');
-    expect(panel).toHaveTextContent('Already past your stop floor of $51.19');
-    expect(panel).toHaveTextContent('Estimates');
+    const panel = await screen.findByTestId('rotation-plain');
+    expect(panel).toHaveTextContent('already down when you started tracking it');
+    expect(panel).toHaveTextContent('has to rise about');
+    expect(screen.getByTestId('rotation-decision')).toHaveTextContent('leave out decay on the way');
+    expect(screen.queryByTestId('rotation-scenarios')).toBeNull();
     expect(screen.getByTestId('rotation-headline').closest('section')).toHaveTextContent('keep $10,000 in (all you hold)');
     await userEvent.click(screen.getByRole('button', { name: 'I rotated: record it' }));
     const save = screen.getByRole('button', { name: 'Save' });
@@ -128,8 +130,9 @@ describe('ROTATION-0002 page', () => {
     const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ rotations: [rot] }) })));
     render(<RotationPage />);
-    expect(await screen.findByTestId('rotation-scenarios')).toHaveTextContent('Hard line: if TQQQ closes below $51.19');
-    expect(screen.queryByTestId('rotation-floor-passed')).toBeNull();
+    const box = await screen.findByTestId('rotation-plain');
+    expect(box).toHaveTextContent('Your loss limit is $51.19 for TQQQ');
+    expect(box).not.toHaveTextContent('already down when you started tracking it');
   });
 
   it('0008: says which price did not come back instead of waiting silently, and saves the return setting', async () => {
@@ -159,7 +162,8 @@ describe('ROTATION-0002 page', () => {
     expect(details.open).toBe(false);
     expect(details.contains(loss)).toBe(false);
     for (const id of ['sell-all', 'sell-half', 'hold']) expect(details.contains(screen.getByTestId(`rotation-choice-${id}`))).toBe(false);
-    expect(details.contains(screen.getByTestId('rotation-scenarios'))).toBe(true);
+    expect(screen.queryByTestId('rotation-scenarios')).toBeNull(); // 0017: the duplicate hold-vs-rotate panel is gone; its recovery line lives in the plain box
+    expect(details.contains(screen.getByTestId('rotation-plain'))).toBe(false);
     expect(details.contains(screen.getByTestId('rotation-backtest-section'))).toBe(true);
     expect(details.contains(screen.getByTestId('rotation-outlook-section'))).toBe(true);
     expect(screen.getByTestId('rotation-headline')).toHaveTextContent('Sell TQQQ, buy QQQ');

@@ -15,7 +15,6 @@ import { leveragedProduct, relatedLeveragedProducts } from '@/lib/leveragedProdu
 import { fetchRotationBars } from '@/lib/rotation/rotationBars';
 import { buildRotationContext, type Bar, type RotationContext } from '@/lib/rotation/rotationSignals';
 import { evaluateRotationVerdict, type RotationVerdictKind } from '@/lib/rotation/rotationVerdict';
-import type { HoldVsRotate } from '@/lib/rotation/rotationScenarios';
 import { RotationOrderFlow } from './RotationOrderFlow';
 import { RotationFloorStop } from './RotationFloorStop';
 import { RotationOutlookSection } from './RotationOutlookPanel';
@@ -121,26 +120,6 @@ function ContextStrip({ rot, ctx }: { rot: Rotation; ctx: RotationContext | null
   );
 }
 
-/** ROTATION-0004c: what each choice costs, so the decision is yours with the numbers in front of you. Estimates, ignoring decay on the way. */
-function HoldVsRotatePanel({ rot, sc }: { rot: Rotation; sc: HoldVsRotate }) {
-  const sign = (n: number) => `${n > 0 ? '+' : ''}${n}%`;
-  return (
-    <div className="mt-3 rounded border border-white/10 bg-black/20 p-3 text-xs text-white/70" data-testid="rotation-scenarios">
-      <div className="font-semibold text-white/90">Hold {rot.leveraged} or rotate to {rot.base}? What each costs you</div>
-      <p className="mt-1">{sc.lossPct > 0 ? `You are down ${sc.lossPct}% (${money(sc.paid - sc.value)}) on ${rot.leveraged}.` : `You are ahead on ${rot.leveraged}.`} To get back to the {money(sc.paid)} you paid, {rot.base} has to rise about <b>{sc.needBasePctHold}%</b> if you hold {rot.leveraged}, but about <b>{sc.needBasePctRotate}%</b> if you rotate. Rotating makes the recovery roughly {sc.multiple}× slower.</p>
-      <table className="mt-2 w-full text-left">
-        <thead className="text-white/40"><tr><th className="py-0.5">If {rot.base} moves</th><th className="text-right">Hold {rot.leveraged}</th><th className="text-right">Rotate to {rot.base}</th></tr></thead>
-        <tbody>{sc.rows.map(r => <tr key={r.movePct} className="border-t border-white/5"><td className="py-0.5">{sign(r.movePct)}</td><td className="text-right">{money(r.holdValue)}</td><td className="text-right">{money(r.rotateValue)}</td></tr>)}</tbody>
-      </table>
-      {sc.floorDistancePct > 0
-        ? <p className="mt-2">Hard line: if {rot.leveraged} closes below <b>${sc.floorPrice.toFixed(2)}</b> (about {sc.floorDistancePct}% from today), your stop floor says exit.</p>
-        : <p className="mt-2" data-testid="rotation-floor-passed">Already past your stop floor of <b>${sc.floorPrice.toFixed(2)}</b>. The floor is measured from what you paid, so a position that was already down when you started tracking it exits right away.</p>}
-      {sc.half.sellShares > 0 && <p className="mt-1">Middle option: sell {sc.half.sellShares.toLocaleString('en-US')} {rot.leveraged}, buy about {sc.half.buyShares.toLocaleString('en-US')} {rot.base}, keep {sc.half.keepShares.toLocaleString('en-US')} {rot.leveraged}. Less risk, and some recovery upside kept.</p>}
-      <p className="mt-1 text-white/40">Estimates: they treat {rot.leveraged} as exactly {sc.multiple}× {rot.base} and ignore decay along the way, so real recovery takes a little more. No one can tell you whether this is the low.</p>
-    </div>
-  );
-}
-
 function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation) => void }) {
   const [v, setV] = useState({
     baseAmount: String(rot.baseAmount), rallyPct: String(rot.rallyPct), dipPct: String(rot.dipPct),
@@ -231,12 +210,11 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       </div>
       {verdict.scenario ? (
         <>
-          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={preview ? undefined : mode => setRequest({ mode, nonce: Date.now() })} blocked={callBlock} />
+          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={preview ? undefined : mode => setRequest({ mode, nonce: Date.now() })} blocked={callBlock} pausedShares={callBlock ? coveredShares : undefined} />
           <details className="mt-3 text-xs text-white/60" data-testid="rotation-details">
             <summary className="cursor-pointer">Details: the reasons, odds, history and backtest</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
             <ContextStrip rot={rot} ctx={ctx} />
-            <HoldVsRotatePanel rot={rot} sc={verdict.scenario} />
             <RotationOutlookSection rot={rot} prices={prices} verdict={verdict} />
             <RotationBacktestSection rot={rot} />
           </details>
@@ -416,7 +394,7 @@ export default function RotationPage() {
           <label className="mt-2 flex items-start gap-2 text-xs text-white/70"><input type="checkbox" aria-label="Allow orders" className="mt-0.5" checked={ordersEnabled} onChange={e => setOrdersEnabled(e.target.checked)} /><span>Allow this page to send orders to my broker (this browser only; off by default; LIVE mode and market hours only). Try a tiny rotation first, for example 1 share.</span></label>
         </div>
         {positionsError && <p role="alert" className="text-xs text-amber-400">{positionsError}</p>}
-        {stopNames.length >= 2 && <p role="status" data-testid="rotation-stops-together" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{stopNames.length} of your leveraged holdings ({stopNames.join(', ')}) have a stop today. These are mostly one signal: the market is trading under its long-term trend. Rotating all of them is one bet on direction, not {stopNames.length} separate decisions, so decide on the group, and size each move to what you can live with if the market bounces.</p>}
+        {stopNames.length >= 2 && <p role="status" data-testid="rotation-stops-together" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{stopNames.length} of your leveraged holdings ({stopNames.join(', ')}) have a sell signal today. These are mostly one signal: the market is trading under its long-term trend. Rotating all of them is one bet on direction, not {stopNames.length} separate decisions, so decide on the group, and size each move to what you can live with if the market bounces.</p>}
         {pending.length > 0 && (
           <section className="rounded-xl border border-emerald-500/30 bg-white/5 p-4" data-testid="rotation-candidates">
             <h2 className="mb-1 text-sm font-bold tracking-wide text-white">HOLDINGS THE PAGE CANNOT JUDGE YET</h2>

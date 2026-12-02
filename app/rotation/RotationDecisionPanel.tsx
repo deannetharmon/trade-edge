@@ -23,13 +23,15 @@ const DAYS = 126;
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const pctText = (p: number) => (p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
 
-export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now, onPreview, blocked }: {
+export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now, onPreview, blocked, pausedShares }: {
   rot: Rotation; prices: { base: number | null; leveraged: number | null }; verdict: RotationVerdict;
   fetchBars?: (symbol: string, fetchImpl?: typeof fetch, years?: number) => Promise<Bar[] | null>; now?: () => number;
   /** Preview buttons on the Sell all and Sell half rows. Nothing is sent by pressing one; the order flow shows the preview first. */
   onPreview?: (mode: 'all' | 'half') => void;
   /** Covered calls tie up shares: the sale this blocks is greyed out and the reason is shown under the table. */
   blocked?: { all: boolean; half: boolean; note: string };
+  /** Shares tied up by short calls; the plain box says the position is paused. */
+  pausedShares?: number;
 }) {
   const sc = verdict.scenario;
   const [outlook, setOutlook] = useState<Outlook | null>(null);
@@ -75,15 +77,21 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
   const ep = outlook?.analogs.horizons.find(h => h.days === DAYS) ?? null;
   const plain = plainSummary({
     base, leveraged: lev, multiple: sc.multiple, stopFloorPct: rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct, stopKind: verdict.stopKind ?? null,
-    down, lossPct: sc.lossPct, paid: sc.paid, floorIn, hasHalf: half.sellShares > 0,
+    down, lossPct: sc.lossPct, paid: sc.paid, floorIn, floorPrice: sc.floorPrice, floorDistancePct: sc.floorDistancePct, needBasePctHold: sc.needBasePctHold, needBasePctRotate: sc.needBasePctRotate, hasHalf: half.sellShares > 0, pausedShares,
     odds: odds ? { sellAll: odds.sellAll, hold: odds.hold, holdStopped: odds.holdStopped } : null,
     risk: six ? { holdDown25: six.holdDown25, rotateDown25: six.rotateDown25 } : null,
     history: verdict.stop && ep && ep.n > 0 && ep.shareUp != null ? { n: ep.n, higher: Math.round(ep.shareUp * ep.n) } : null,
   });
 
+  // ROTATION-0017: share counts come from the price, so a hold-verdict card does not say "buy about 0" and a missing quote says so instead of showing 0.
+  const baseQuote = prices.base != null && prices.base > 0 ? prices.base : null;
+  const buyAll = verdict.advice.buy?.shares ?? (baseQuote ? Math.floor(sc.value / baseQuote) : null);
+  const buyHalf = baseQuote ? half.buyShares : null;
+  const buyText = (n: number | null) => (n == null ? `${base} (price unavailable right now)` : `about ${n.toLocaleString('en-US')} ${base}`);
+
   const rows: Array<{ id: string; title: string; what: string; m: number; p: number; chance: number | null }> = [
-    { id: 'sell-all', title: 'Sell all', what: `Sell ${rot.shares.toLocaleString('en-US')} ${lev}, buy about ${(verdict.advice.buy?.shares ?? 0).toLocaleString('en-US')} ${base}`, m: m10.rotateValue, p: p10.rotateValue, chance: odds?.sellAll ?? null },
-    ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy about ${half.buyShares.toLocaleString('en-US')} ${base}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (capped(m10.holdValue, 0.9) + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: odds?.sellHalf ?? null }] : []),
+    { id: 'sell-all', title: 'Sell all', what: `Sell ${rot.shares.toLocaleString('en-US')} ${lev}, buy ${buyText(buyAll)}`, m: m10.rotateValue, p: p10.rotateValue, chance: odds?.sellAll ?? null },
+    ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy ${buyText(buyHalf)}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (capped(m10.holdValue, 0.9) + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: odds?.sellHalf ?? null }] : []),
     { id: 'hold', title: floorIn ? `Hold ${lev}, floor stays` : `Hold ${lev}, against your rule`, what: floorIn ? `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. Your floor sells it at $${sc.floorPrice.toFixed(2)}, ${sc.floorDistancePct}% from today${odds ? `. The floor sells you in about ${pctText(odds.holdStopped)} of cases over 6 months` : ''}` : `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. It is already past your $${sc.floorPrice.toFixed(2)} floor, so your rule says sell`, m: capped(m10.holdValue, 0.9), p: p10.holdValue, chance: odds?.hold ?? null },
   ];
 
@@ -108,7 +116,8 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
           </tr>))}</tbody>
       </table>
       {blocked && <p role="status" className="mt-2 text-amber-300" data-testid="rotation-call-block">{blocked.note}</p>}
-      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}Not a forecast. Preview shows the orders first; nothing is sent until you confirm each step.</p>
+      {!baseQuote && <p role="status" className="mt-2 text-amber-300" data-testid="rotation-no-quote">{base} price unavailable right now, so share counts are not shown. Refresh in a moment.</p>}
+      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}The dollar columns treat {lev} as exactly {sc.multiple}× {base} and leave out decay on the way, so real results are a little lower. Not a forecast. Preview shows the orders first; nothing is sent until you confirm each step.</p>
     </div>
   );
 }
