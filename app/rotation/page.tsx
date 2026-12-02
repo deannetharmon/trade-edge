@@ -176,7 +176,7 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
   );
 }
 
-function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete }: { rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation, added?: Rotation) => void; onDelete: () => void }) {
+function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete, preview }: { preview?: { onTrack: () => void; coveredShares: number }; rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation, added?: Rotation) => void; onDelete: () => void }) {
   const [request, setRequest] = useState<{ mode: 'all' | 'half'; nonce: number } | undefined>(undefined);
   const verdict = evaluateRotationVerdict(rot, prices, ctx);
   const advice = verdict.advice;
@@ -214,7 +214,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="text-xs text-white/50">{rot.leveraged} ↔ {rot.base} · keep {money(verdict.effectiveBase)} in{verdict.effectiveBase < rot.baseAmount ? ' (all you hold)' : ''} · rally {rot.rallyPct}% · dip {rot.dipPct}%</div>
-          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${toneSet.chip}`} data-testid="rotation-verdict">{VERDICT_LABEL[verdict.kind]}</span>
+          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${toneSet.chip}`} data-testid="rotation-verdict">{preview && preview.coveredShares > 0 ? 'BLOCKED' : VERDICT_LABEL[verdict.kind]}</span>
           <h3 className="mt-1 text-base font-bold text-white" data-testid="rotation-headline">{verdict.headline}</h3>
         </div>
         <div className="text-right text-xs text-white/60">
@@ -225,7 +225,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       </div>
       {verdict.scenario ? (
         <>
-          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={mode => setRequest({ mode, nonce: Date.now() })} />
+          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={preview ? undefined : mode => setRequest({ mode, nonce: Date.now() })} />
           <details className="mt-3 text-xs text-white/60" data-testid="rotation-details">
             <summary className="cursor-pointer">Details: the reasons, odds, history and backtest</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
@@ -243,6 +243,14 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
           <RotationBacktestSection rot={rot} />
         </>
       )}
+      {preview ? (
+        <div className="mt-3 rounded border border-white/10 bg-black/20 p-3 text-xs text-white/70" data-testid="rotation-untracked">
+          {preview.coveredShares > 0 && <p className="mb-2 text-amber-300">BLOCKED: {preview.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Selling them would leave those calls uncovered.</p>}
+          <p className="mb-2">Not tracked yet. Track it to turn on the order buttons, the floor stop and the history. Tracking only records what you hold and what it cost.</p>
+          <button onClick={preview.onTrack} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500">Track this</button>
+        </div>
+      ) : (
+      <>
       <RotationFloorStop rot={rot} price={prices.leveraged} ordersEnabled={ordersEnabled} />
       <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} request={request} />
       {sync && sync.status !== 'match' && (
@@ -279,6 +287,8 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
           ))}
         </tbody>
       </table>
+      </>
+      )}
     </section>
   );
 }
@@ -377,6 +387,11 @@ export default function RotationPage() {
     const verdict = trial && !checking ? evaluateRotationVerdict(trial, { base: px[c.base] ?? null, leveraged: px[c.leveraged] ?? null }, candCtx) : null;
     return { trial, checking, verdict };
   };
+  // ROTATION-0012: a holding with a known cost gets the same card as a tracked one (decision view included) the moment its trend has loaded;
+  // only holdings the page cannot judge yet (no cost from the broker, or still loading) stay in the short "found" list.
+  const judged = candidates.map(c => ({ c, ...judgeCandidate(c) }));
+  const previewCards = judged.filter(j => j.trial && !j.checking && j.verdict);
+  const pending = judged.filter(j => !(j.trial && !j.checking && j.verdict));
   // ROTATION-0004d: stops that fire together are one signal (the whole market under its 200-day line), not separate decisions.
   const stopNames = [
     ...rotations.filter(r => evaluateRotationVerdict(r, { base: quotes[r.base] ?? null, leveraged: quotes[r.leveraged] ?? null }, contextFor(r)).stop).map(r => r.leveraged),
@@ -394,13 +409,12 @@ export default function RotationPage() {
         </div>
         {positionsError && <p role="alert" className="text-xs text-amber-400">{positionsError}</p>}
         {stopNames.length >= 2 && <p role="status" data-testid="rotation-stops-together" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{stopNames.length} of your leveraged holdings ({stopNames.join(', ')}) have a stop today. These are mostly one signal: the market is trading under its long-term trend. Rotating all of them is one bet on direction, not {stopNames.length} separate decisions, so decide on the group, and size each move to what you can live with if the market bounces.</p>}
-        {candidates.length > 0 && (
+        {pending.length > 0 && (
           <section className="rounded-xl border border-emerald-500/30 bg-white/5 p-4" data-testid="rotation-candidates">
-            <h2 className="mb-1 text-sm font-bold tracking-wide text-white">FOUND IN YOUR ACCOUNT</h2>
+            <h2 className="mb-1 text-sm font-bold tracking-wide text-white">HOLDINGS THE PAGE CANNOT JUDGE YET</h2>
             <p className="mb-2 text-xs text-white/50">Holdings that can run a rotation. Tracking keeps what each position cost you in play and treats everything above it as cash. You can change the amount and rules after.</p>
             <ul className="space-y-2">
-              {candidates.map(c => {
-                const { trial, checking, verdict } = judgeCandidate(c);
+              {pending.map(({ c, trial, checking, verdict }) => {
                 return (
                   <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/10 p-2 text-sm">
                     <div>
@@ -426,6 +440,10 @@ export default function RotationPage() {
           <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)} ordersEnabled={ordersEnabled}
             onChange={(next, added) => void persist([...rotations.map(r => (r.id === rot.id ? next : r)), ...(added ? [added] : [])])}
             onDelete={() => void persist(rotations.filter(r => r.id !== rot.id))} />
+        ))}
+        {previewCards.map(({ c, trial, verdict }) => (
+          <RotationCard key={c.key} rot={trial!} prices={{ base: ({ ...quotes, ...candQuotes })[c.base] ?? null, leveraged: ({ ...quotes, ...candQuotes })[c.leveraged] ?? null }} held={null} ctx={c.base in bars ? buildRotationContext(trial!, bars[c.base], bars[c.leveraged] ?? null) : null} ordersEnabled={false}
+            onChange={() => {}} onDelete={() => {}} preview={{ onTrack: () => trackCandidate(c), coveredShares: verdict && verdict.kind === 'ROTATE_NOW' ? c.coveredShares : 0 }} />
         ))}
         <p className="text-xs text-white/40">Leveraged funds aim for a multiple of one day&apos;s move. Over longer periods they can lose value even when the underlying goes nowhere, and a fall can be deeper than the multiple suggests. Check the fund&apos;s current leverage, your broker&apos;s availability and the spread before trading.</p>
       </main>

@@ -21,6 +21,12 @@ import RotationPage from '../page';
 import { createRotation } from '@/lib/rotation/rotationEngine';
 
 let saved: any = null;
+import { within } from '@testing-library/react';
+/** The Track button inside the card that holds the given text (the page lists the leveraged funds and the 1x funds, so "the first button" is not stable). */
+const trackIn = async (holding: string) => {
+  const card = (await screen.findByText(holding)).closest('section') as HTMLElement;
+  await userEvent.click(within(card).getByRole('button', { name: 'Track this' }));
+};
 beforeEach(() => {
   saved = null; positions = DEFAULT_POSITIONS; quoteMap = { ...DEFAULT_QUOTES };
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
@@ -33,34 +39,34 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe('ROTATION-0002 page', () => {
   it('lists a held leveraged fund from the account and what the rule says today', async () => {
     render(<RotationPage />);
-    const box = await screen.findByTestId('rotation-candidates');
-    expect(box).toHaveTextContent('5,000 SOXL @ 20.00');
-    await waitFor(() => expect(box).toHaveTextContent('Rotate SOXL → SOXX'));
-    expect(box).not.toHaveTextContent('KO');
+    // 0012: a held fund is a full card straight away, with the decision view, and a Track button
+    expect(await screen.findByText(/Rotate SOXL → SOXX/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('rotation-untracked').length).toBeGreaterThan(0);
+    expect(document.body).toHaveTextContent('Holding 5,000 SOXL');
+    expect(document.body).not.toHaveTextContent('KO');
   });
 
   it('tracks it with one click and saves it', async () => {
     render(<RotationPage />);
-    await userEvent.click((await screen.findAllByRole('button', { name: 'Track this' }))[0]); // the leveraged fund is listed first
+    await trackIn('Holding 5,000 SOXL');
     await waitFor(() => expect(saved?.rotations).toHaveLength(1));
     expect(saved.rotations[0]).toMatchObject({ base: 'SOXX', leveraged: 'SOXL', leg: 'leveraged', shares: 5000, baseAmount: 100000 });
-    expect((await screen.findByTestId('rotation-headline'))).toHaveTextContent('Rotate SOXL → SOXX');
+    await waitFor(() => expect(screen.getAllByTestId('rotation-headline').some(h => /Rotate SOXL → SOXX/.test(h.textContent ?? ''))).toBe(true));
+    expect(screen.getByRole('button', { name: 'I rotated: record it' })).toBeInTheDocument(); // the tracked card has its tools
   });
 
   it('never tells you to re-leverage a 1x holding when its trend cannot be confirmed', async () => {
     render(<RotationPage />);
-    const box = await screen.findByTestId('rotation-candidates');
     // NVDA is 13% under its cost (dip rule met) but no price history loaded in this test, so it must not say rotate.
-    await waitFor(() => expect(box).toHaveTextContent('WAIT'));
-    expect(box).not.toHaveTextContent('ROTATE NOW: Rotate NVDA');
+    await waitFor(() => expect(screen.getAllByTestId('rotation-verdict').some(v => v.textContent === 'WAIT')).toBe(true));
+    expect(document.body).not.toHaveTextContent('Rotate NVDA → NVDL');
   });
 
   it('shows the verdict chip and the context strip, and lets you change the rules', async () => {
     render(<RotationPage />);
-    const buttons = await screen.findAllByRole('button', { name: 'Track this' });
-    await userEvent.click(buttons[0]);
-    expect(await screen.findByTestId('rotation-verdict')).toHaveTextContent('ROTATE NOW');
-    expect(screen.getByTestId('rotation-context')).toBeInTheDocument();
+    await trackIn('Holding 5,000 SOXL');
+    await waitFor(() => expect(screen.getAllByTestId('rotation-verdict')[0]).toHaveTextContent('ROTATE NOW'));
+    expect(screen.getAllByTestId('rotation-context')[0]).toBeInTheDocument();
     await userEvent.click(screen.getByText('Rules and guardrails'));
     const stop = screen.getByLabelText('Stop floor percent');
     await userEvent.clear(stop); await userEvent.type(stop, '30');
@@ -69,6 +75,7 @@ describe('ROTATION-0002 page', () => {
   });
 
   it('0004c: a floor stop on a losing position shows hold vs rotate and needs an explicit OK before it records', async () => {
+    positions = [];
     const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === 'POST') { saved = JSON.parse(String(init.body)); return { ok: true, json: async () => ({ ok: true }) }; }
@@ -94,20 +101,18 @@ describe('ROTATION-0002 page', () => {
   it('0004d: says 3x for a 3x fund and 2x for a 2x fund, never "3x/2x"', async () => {
     positions = [eq('SOXL', 100, 20), eq('NVDL', 100, 28)];
     render(<RotationPage />);
-    const box = await screen.findByTestId('rotation-candidates');
-    expect(box).toHaveTextContent('3x fund, 1x is SOXX');
-    expect(box).toHaveTextContent('2x fund, 1x is NVDA');
-    expect(box).not.toHaveTextContent('3x/2x');
+    await waitFor(() => expect(document.body).toHaveTextContent('SOXL ↔ SOXX'));
+    expect(document.body).toHaveTextContent('NVDL ↔ NVDA');
+    expect(document.body).not.toHaveTextContent('3x/2x');
   });
 
   it('0004d: a holding covered by short calls is BLOCKED, not ROTATE NOW', async () => {
     quoteMap = { ...DEFAULT_QUOTES, NVDL: 40 }; // up 43% on its cost: the rally rule says rotate
     positions = [eq('NVDL', 100, 28), { 'instrument-type': 'Equity Option', symbol: 'NVDL  261218C00030000', 'underlying-symbol': 'NVDL', quantity: 1, 'quantity-direction': 'Short' }];
     render(<RotationPage />);
-    const box = await screen.findByTestId('rotation-candidates');
-    await waitFor(() => expect(box).toHaveTextContent('BLOCKED'));
-    expect(box).toHaveTextContent('covered by short calls cannot be sold');
-    expect(box).not.toHaveTextContent('ROTATE NOW');
+    await waitFor(() => expect(screen.getByTestId('rotation-verdict')).toHaveTextContent('BLOCKED'));
+    expect(screen.getByTestId('rotation-untracked')).toHaveTextContent('covered by short calls');
+    expect(document.body).not.toHaveTextContent('ROTATE NOW');
   });
 
   it('0004d: two stops at once are called out as one signal', async () => {
@@ -145,6 +150,7 @@ describe('ROTATION-0002 page', () => {
   });
 
   it('0009: a position under water shows the loss and three choices up front, with the reasons, odds and backtest collapsed under Details', async () => {
+    positions = [];
     const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ rotations: [rot] }) })));
     render(<RotationPage />);
@@ -157,5 +163,18 @@ describe('ROTATION-0002 page', () => {
     expect(details.contains(screen.getByTestId('rotation-backtest-section'))).toBe(true);
     expect(details.contains(screen.getByTestId('rotation-outlook-section'))).toBe(true);
     expect(screen.getByTestId('rotation-headline')).toHaveTextContent('Exit TQQQ → QQQ');
+  });
+
+  it('0012: every leveraged holding is one card with the decision view, and the Preview buttons wait for tracking', async () => {
+    quoteMap = { ...DEFAULT_QUOTES, NVDL: 15 }; // far under its cost: a stop
+    positions = [eq('NVDL', 100, 28)];
+    render(<RotationPage />);
+    const panel = await screen.findByTestId('rotation-decision');
+    expect(panel).toHaveTextContent('You are down');
+    expect(screen.getByTestId('rotation-choice-sell-all')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Preview sell/ })).toBeNull();
+    expect(screen.getByTestId('rotation-untracked')).toHaveTextContent('Not tracked yet');
+    expect(screen.queryByText('Preview a floor stop')).toBeNull();
+    expect(screen.queryByTestId('rotation-candidates')).toBeNull();
   });
 });
