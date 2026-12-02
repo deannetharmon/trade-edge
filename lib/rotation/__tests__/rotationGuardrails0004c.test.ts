@@ -112,3 +112,10 @@ describe('0004c: dates and rules', () => {
     expect(sanitizeRotations([{ ...tqqq(), stopBufferPct: 99, confirmCloses: 99 }])[0].stopBufferPct).toBeUndefined();
   });
 });
+
+describe('0004d: streak wording', () => {
+  it('says "5 or more" once the count hits the cap, and the plain number below it', () => {
+    expect(evaluateRotationVerdict(tqqq(), px, ctx({ baseBelowSmaStreak: 5 })).reasons[0]).toContain('5 or more days in a row');
+    expect(evaluateRotationVerdict(tqqq(), px, ctx({ baseBelowSmaStreak: 2 })).reasons[0]).toContain('2 days in a row');
+  });
+});

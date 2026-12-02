@@ -6,12 +6,15 @@ import userEvent from '@testing-library/user-event';
 vi.mock('@/components/nav/AppHeader', () => ({ AppHeader: () => <div /> }));
 vi.mock('@/components/portfolio-mode/PortfolioModeProvider', () => ({ usePortfolioMode: () => ({ status: 'ready', mode: 'LIVE', rawInvalidValue: null, setMode: () => {} }) }));
 vi.mock('@/lib/auth/tastytradeToken', () => ({ getAccessToken: async () => 'tok' }));
-vi.mock('@/lib/wheel/chainSearch', () => ({ getWheelQuote: async (s: string) => ({ SOXL: 26, SOXX: 220, NVDA: 130, NVDL: 20, TQQQ: 50, QQQ: 640 } as Record<string, number>)[s] ?? null }));
-const positions = [
+const DEFAULT_QUOTES: Record<string, number> = { SOXL: 26, SOXX: 220, NVDA: 130, NVDL: 20, TQQQ: 50, QQQ: 640 };
+let quoteMap: Record<string, number> = { ...DEFAULT_QUOTES };
+vi.mock('@/lib/wheel/chainSearch', () => ({ getWheelQuote: async (s: string) => quoteMap[s] ?? null }));
+const DEFAULT_POSITIONS = [
   { 'instrument-type': 'Equity', symbol: 'SOXL', 'underlying-symbol': 'SOXL', quantity: 5000, 'quantity-direction': 'Long', 'average-open-price': 20 },
   { 'instrument-type': 'Equity', symbol: 'NVDA', 'underlying-symbol': 'NVDA', quantity: 100, 'quantity-direction': 'Long', 'average-open-price': 150 },
   { 'instrument-type': 'Equity', symbol: 'KO', 'underlying-symbol': 'KO', quantity: 10, 'quantity-direction': 'Long', 'average-open-price': 60 },
 ];
+let positions: any[] = DEFAULT_POSITIONS;
 vi.mock('@/lib/scans/tastytrade-client', () => ({ getBrokerPositionsRaw: async () => positions }));
 
 import RotationPage from '../page';
@@ -19,7 +22,7 @@ import { createRotation } from '@/lib/rotation/rotationEngine';
 
 let saved: any = null;
 beforeEach(() => {
-  saved = null;
+  saved = null; positions = DEFAULT_POSITIONS; quoteMap = { ...DEFAULT_QUOTES };
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'POST') { saved = JSON.parse(String(init.body)); return { ok: true, json: async () => ({ ok: true }) }; }
     return { ok: true, json: async () => ({ rotations: [] }) };
@@ -74,7 +77,7 @@ describe('ROTATION-0002 page', () => {
     render(<RotationPage />);
     expect(await screen.findByText('Exit TQQQ → QQQ: stop floor')).toBeInTheDocument();
     const panel = await screen.findByTestId('rotation-scenarios');
-    expect(panel).toHaveTextContent('Hard line');
+    expect(panel).toHaveTextContent('Already past your stop floor of $51.19');
     expect(panel).toHaveTextContent('Estimates');
     expect(screen.getByTestId('rotation-headline').closest('section')).toHaveTextContent('keep $10,000 in (all you hold)');
     await userEvent.click(screen.getByRole('button', { name: 'I rotated: record it' }));
@@ -84,5 +87,43 @@ describe('ROTATION-0002 page', () => {
     expect(save).toBeEnabled();
     await userEvent.click(save);
     await waitFor(() => expect(saved.rotations[0].leg).toBe('base'));
+  });
+
+  const eq = (symbol: string, quantity: number, cost: number) => ({ 'instrument-type': 'Equity', symbol, 'underlying-symbol': symbol, quantity, 'quantity-direction': 'Long', 'average-open-price': cost });
+
+  it('0004d: says 3x for a 3x fund and 2x for a 2x fund, never "3x/2x"', async () => {
+    positions = [eq('SOXL', 100, 20), eq('NVDL', 100, 28)];
+    render(<RotationPage />);
+    const box = await screen.findByTestId('rotation-candidates');
+    expect(box).toHaveTextContent('3x fund, 1x is SOXX');
+    expect(box).toHaveTextContent('2x fund, 1x is NVDA');
+    expect(box).not.toHaveTextContent('3x/2x');
+  });
+
+  it('0004d: a holding covered by short calls is BLOCKED, not ROTATE NOW', async () => {
+    quoteMap = { ...DEFAULT_QUOTES, NVDL: 40 }; // up 43% on its cost: the rally rule says rotate
+    positions = [eq('NVDL', 100, 28), { 'instrument-type': 'Equity Option', symbol: 'NVDL  261218C00030000', 'underlying-symbol': 'NVDL', quantity: 1, 'quantity-direction': 'Short' }];
+    render(<RotationPage />);
+    const box = await screen.findByTestId('rotation-candidates');
+    await waitFor(() => expect(box).toHaveTextContent('BLOCKED'));
+    expect(box).toHaveTextContent('covered by short calls cannot be sold');
+    expect(box).not.toHaveTextContent('ROTATE NOW');
+  });
+
+  it('0004d: two stops at once are called out as one signal', async () => {
+    positions = [eq('SOXL', 100, 50), eq('NVDL', 100, 60)]; // both far under the 35% floor at today\'s prices
+    render(<RotationPage />);
+    const note = await screen.findByTestId('rotation-stops-together');
+    expect(note).toHaveTextContent('2 of your leveraged holdings');
+    expect(note).toHaveTextContent('one signal');
+  });
+
+  it('0004d: before the floor it still shows the hard line price', async () => {
+    quoteMap = { ...DEFAULT_QUOTES, TQQQ: 53 };
+    const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ rotations: [rot] }) })));
+    render(<RotationPage />);
+    expect(await screen.findByTestId('rotation-scenarios')).toHaveTextContent('Hard line: if TQQQ closes below $51.19');
+    expect(screen.queryByTestId('rotation-floor-passed')).toBeNull();
   });
 });

@@ -90,7 +90,7 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
       const gap = ctx.baseClose != null ? Math.round((1 - ctx.baseClose / ctx.baseSma200) * 1000) / 10 : null;
       const levels = `${ctx.baseClose?.toFixed(2)} against its 200-day average of ${ctx.baseSma200.toFixed(2)}`;
       if (streak == null) { trendHit = true; trendReason = `${rot.base} closed at ${ctx.baseClose?.toFixed(2)}, below its 200-day average of ${ctx.baseSma200.toFixed(2)}. The trend stop says leave ${rot.leveraged}.`; }
-      else if (streak >= confirmN) { trendHit = true; trendReason = `Trend stop: ${rot.base} has closed ${streak} days in a row at least ${bufferPct}% under its 200-day average (${levels}). The rule says leave ${rot.leveraged}.`; }
+      else if (streak >= confirmN) { trendHit = true; trendReason = `Trend stop: ${rot.base} has closed ${streak >= 5 ? '5 or more' : streak} days in a row at least ${bufferPct}% under its 200-day average (${levels}). The rule says leave ${rot.leveraged}.`; }
       else trendPending = `${rot.base} is ${gap}% under its 200-day average (${levels}), but the stop waits for ${confirmN} closes in a row at least ${bufferPct}% under it. That is ${streak} so far, so one dip below the line is not yet a stop.`;
     }
     const floorHit = adv.positionValue <= paid * (1 - floor / 100);

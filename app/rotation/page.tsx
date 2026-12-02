@@ -92,6 +92,9 @@ const VERDICT_TONE: Record<RotationVerdictKind, { border: string; chip: string }
   WAIT: { border: 'border-red-500/50', chip: 'bg-red-600 text-white' },
 };
 
+/** "3x" or "2x" from the reference list; "leveraged" when the fund is not in it. */
+const multipleOf = (symbol: string): string => { const m = leveragedProduct(symbol)?.multiple; return m && m > 1 ? `${m}x` : 'leveraged'; };
+
 const fmt = (n: number | null, d = 0) => (n == null ? '—' : n.toFixed(d));
 
 /** RSI chips (context only, never part of the verdict), the decay line, and the as-of date. */
@@ -125,7 +128,9 @@ function HoldVsRotatePanel({ rot, sc }: { rot: Rotation; sc: HoldVsRotate }) {
         <thead className="text-white/40"><tr><th className="py-0.5">If {rot.base} moves</th><th className="text-right">Hold {rot.leveraged}</th><th className="text-right">Rotate to {rot.base}</th></tr></thead>
         <tbody>{sc.rows.map(r => <tr key={r.movePct} className="border-t border-white/5"><td className="py-0.5">{sign(r.movePct)}</td><td className="text-right">{money(r.holdValue)}</td><td className="text-right">{money(r.rotateValue)}</td></tr>)}</tbody>
       </table>
-      <p className="mt-2">Hard line: if {rot.leveraged} closes below <b>${sc.floorPrice.toFixed(2)}</b> (about {sc.floorDistancePct}% from today), your stop floor says exit.</p>
+      {sc.floorDistancePct > 0
+        ? <p className="mt-2">Hard line: if {rot.leveraged} closes below <b>${sc.floorPrice.toFixed(2)}</b> (about {sc.floorDistancePct}% from today), your stop floor says exit.</p>
+        : <p className="mt-2" data-testid="rotation-floor-passed">Already past your stop floor of <b>${sc.floorPrice.toFixed(2)}</b>. The floor is measured from what you paid, so a position that was already down when you started tracking it exits right away.</p>}
       {sc.half.sellShares > 0 && <p className="mt-1">Middle option: sell {sc.half.sellShares.toLocaleString('en-US')} {rot.leveraged}, buy about {sc.half.buyShares.toLocaleString('en-US')} {rot.base}, keep {sc.half.keepShares.toLocaleString('en-US')} {rot.leveraged}. Less risk, and some recovery upside kept.</p>}
       <p className="mt-1 text-white/40">Estimates: they treat {rot.leveraged} as exactly {sc.multiple}× {rot.base} and ignore decay along the way, so real recovery takes a little more. No one can tell you whether this is the low.</p>
     </div>
@@ -337,33 +342,44 @@ export default function RotationPage() {
     })();
   }, [candKey]);
 
+  const judgeCandidate = (c: RotationCandidate) => {
+    const px = { ...quotes, ...candQuotes };
+    const trial = c.avgCost ? createRotation(rotationInputFromCandidate(c)) : null;
+    const candCtx = trial && c.base in bars ? buildRotationContext(trial, bars[c.base], bars[c.leveraged] ?? null) : null;
+    // A 1x holding is only judged once its trend and volatility have loaded; a leveraged holding can always be told to take profit.
+    const checking = !!trial && c.leg === 'base' && !(c.base in bars);
+    const verdict = trial && !checking ? evaluateRotationVerdict(trial, { base: px[c.base] ?? null, leveraged: px[c.leveraged] ?? null }, candCtx) : null;
+    return { trial, checking, verdict };
+  };
+  // ROTATION-0004d: stops that fire together are one signal (the whole market under its 200-day line), not separate decisions.
+  const stopNames = [
+    ...rotations.filter(r => evaluateRotationVerdict(r, { base: quotes[r.base] ?? null, leveraged: quotes[r.leveraged] ?? null }, contextFor(r)).stop).map(r => r.leveraged),
+    ...candidates.filter(c => c.leg === 'leveraged' && judgeCandidate(c).verdict?.stop).map(c => c.heldSymbol),
+  ];
+
   return (
     <div className="min-h-screen bg-[#0b1020] text-white">
       <AppHeader active="rotation" />
       <main className="mx-auto max-w-5xl space-y-4 p-6">
         <div>
           <h1 className="text-xl font-bold">Leverage Rotation</h1>
-          <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the 3x fund on the way up; after a rally, rotate into the 1x fund and take everything above the base out as cash. After a dip, rotate back into the 3x fund. This page tells you when the rule says to rotate. When you switch orders on below, it can send the sell and the buy to your broker, one step at a time, only when you confirm each one. Otherwise it only records what you did.</p>
+          <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the leveraged fund (2x or 3x) on the way up; after a rally, rotate into the 1x fund and take everything above the base out as cash. After a dip, rotate back into the leveraged fund. This page tells you when the rule says to rotate. When you switch orders on below, it can send the sell and the buy to your broker, one step at a time, only when you confirm each one. Otherwise it only records what you did.</p>
           <label className="mt-2 flex items-start gap-2 text-xs text-white/70"><input type="checkbox" aria-label="Allow orders" className="mt-0.5" checked={ordersEnabled} onChange={e => setOrdersEnabled(e.target.checked)} /><span>Allow this page to send orders to my broker (this browser only; off by default; LIVE mode and market hours only). Try a tiny rotation first, for example 1 share.</span></label>
         </div>
         {positionsError && <p role="alert" className="text-xs text-amber-400">{positionsError}</p>}
+        {stopNames.length >= 2 && <p role="status" data-testid="rotation-stops-together" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{stopNames.length} of your leveraged holdings ({stopNames.join(', ')}) have a stop today. These are mostly one signal: the market is trading under its long-term trend. Rotating all of them is one bet on direction, not {stopNames.length} separate decisions, so decide on the group, and size each move to what you can live with if the market bounces.</p>}
         {candidates.length > 0 && (
           <section className="rounded-xl border border-emerald-500/30 bg-white/5 p-4" data-testid="rotation-candidates">
             <h2 className="mb-1 text-sm font-bold tracking-wide text-white">FOUND IN YOUR ACCOUNT</h2>
             <p className="mb-2 text-xs text-white/50">Holdings that can run a rotation. Tracking keeps what each position cost you in play and treats everything above it as cash. You can change the amount and rules after.</p>
             <ul className="space-y-2">
               {candidates.map(c => {
-                const px = { ...quotes, ...candQuotes };
-                const trial = c.avgCost ? createRotation(rotationInputFromCandidate(c)) : null;
-                const candCtx = trial && c.base in bars ? buildRotationContext(trial, bars[c.base], bars[c.leveraged] ?? null) : null;
-                // A 1x holding is only judged once its trend and volatility have loaded; a leveraged holding can always be told to take profit.
-                const checking = !!trial && c.leg === 'base' && !(c.base in bars);
-                const verdict = trial && !checking ? evaluateRotationVerdict(trial, { base: px[c.base] ?? null, leveraged: px[c.leveraged] ?? null }, candCtx) : null;
+                const { trial, checking, verdict } = judgeCandidate(c);
                 return (
                   <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/10 p-2 text-sm">
                     <div>
-                      <div className="font-semibold text-white">{c.shares.toLocaleString('en-US')} {c.heldSymbol}{c.avgCost ? ` @ ${c.avgCost.toFixed(2)}` : ''} <span className="text-xs font-normal text-white/50">({c.leg === 'leveraged' ? `3x/2x fund, 1x is ${c.base}` : `1x, leveraged partner ${c.leveraged}`})</span></div>
-                      <div className="text-xs text-white/70">{!trial ? 'Cost basis unavailable from the broker. Add it by hand below.' : checking ? 'Checking trend and volatility…' : verdict ? `${VERDICT_LABEL[verdict.kind]}: ${verdict.headline}` : ''}</div>
+                      <div className="font-semibold text-white">{c.shares.toLocaleString('en-US')} {c.heldSymbol}{c.avgCost ? ` @ ${c.avgCost.toFixed(2)}` : ''} <span className="text-xs font-normal text-white/50">({c.leg === 'leveraged' ? `${multipleOf(c.heldSymbol)} fund, 1x is ${c.base}` : `1x, ${multipleOf(c.leveraged)} partner ${c.leveraged}`})</span></div>
+                      <div className="text-xs text-white/70">{!trial ? 'Cost basis unavailable from the broker. Add it by hand below.' : checking ? 'Checking trend and volatility…' : verdict ? (verdict.kind === 'ROTATE_NOW' && c.coveredShares > 0 ? `BLOCKED: ${verdict.headline}, but ${c.heldSymbol} shares covered by short calls cannot be sold` : `${VERDICT_LABEL[verdict.kind]}: ${verdict.headline}`) : ''}</div>
                       {c.coveredShares > 0 && <div className="text-xs text-amber-300">{c.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Rotating them would leave those calls uncovered.</div>}
                     </div>
                     <button onClick={() => trackCandidate(c)} disabled={!c.avgCost} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Track this</button>
