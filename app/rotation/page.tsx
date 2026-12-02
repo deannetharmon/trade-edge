@@ -16,6 +16,8 @@ import { fetchRotationBars } from '@/lib/rotation/rotationBars';
 import { buildRotationContext, type Bar, type RotationContext } from '@/lib/rotation/rotationSignals';
 import { evaluateRotationVerdict, type RotationVerdictKind } from '@/lib/rotation/rotationVerdict';
 import type { HoldVsRotate } from '@/lib/rotation/rotationScenarios';
+import { RotationOrderFlow } from './RotationOrderFlow';
+import { useRotationOrdersEnabled } from '@/lib/rotation/useRotationOrdersEnabled';
 import {
   applyRotation, createRotation, currentSymbol, ROTATION_DEFAULTS, ROTATION_GUARDRAIL_DEFAULTS, totalCashOut, updateRotationRules,
   type Rotation, type RotationLeg,
@@ -164,7 +166,7 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
   );
 }
 
-function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rotation; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation) => void; onDelete: () => void }) {
+function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete }: { rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation) => void; onDelete: () => void }) {
   const verdict = evaluateRotationVerdict(rot, prices, ctx);
   const advice = verdict.advice;
   const sync = held ? reconcileWithAccount(rot, held) : null;
@@ -213,6 +215,7 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
       <ContextStrip rot={rot} ctx={ctx} />
       {verdict.scenario && <HoldVsRotatePanel rot={rot} sc={verdict.scenario} />}
+      <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} />
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
           {sync.message}{sync.status === 'rotated' && <> <button onClick={openLogFromAccount} className="ml-1 underline">Record it from my account</button></>}
@@ -252,6 +255,7 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
 }
 
 export default function RotationPage() {
+  const [ordersEnabled, setOrdersEnabled] = useRotationOrdersEnabled();
   const [rotations, setRotations] = useState<Rotation[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -339,7 +343,8 @@ export default function RotationPage() {
       <main className="mx-auto max-w-5xl space-y-4 p-6">
         <div>
           <h1 className="text-xl font-bold">Leverage Rotation</h1>
-          <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the 3x fund on the way up; after a rally, rotate into the 1x fund and take everything above the base out as cash. After a dip, rotate back into the 3x fund. This page tells you when the rule says to rotate and records what you did. It never places an order.</p>
+          <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the 3x fund on the way up; after a rally, rotate into the 1x fund and take everything above the base out as cash. After a dip, rotate back into the 3x fund. This page tells you when the rule says to rotate. When you switch orders on below, it can send the sell and the buy to your broker, one step at a time, only when you confirm each one. Otherwise it only records what you did.</p>
+          <label className="mt-2 flex items-start gap-2 text-xs text-white/70"><input type="checkbox" aria-label="Allow orders" className="mt-0.5" checked={ordersEnabled} onChange={e => setOrdersEnabled(e.target.checked)} /><span>Allow this page to send orders to my broker (this browser only; off by default; LIVE mode and market hours only). Try a tiny rotation first, for example 1 share.</span></label>
         </div>
         {positionsError && <p role="alert" className="text-xs text-amber-400">{positionsError}</p>}
         {candidates.length > 0 && (
@@ -376,7 +381,7 @@ export default function RotationPage() {
         {saveError && <p role="alert" className="text-xs text-red-400">{saveError}</p>}
         {quoteError && <p role="alert" className="text-xs text-amber-400">{quoteError}</p>}
         {rotations.map(rot => (
-          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)}
+          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)} ordersEnabled={ordersEnabled}
             onChange={next => void persist(rotations.map(r => (r.id === rot.id ? next : r)))}
             onDelete={() => void persist(rotations.filter(r => r.id !== rot.id))} />
         ))}

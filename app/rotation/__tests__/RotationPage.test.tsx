@@ -4,6 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/components/nav/AppHeader', () => ({ AppHeader: () => <div /> }));
+vi.mock('@/components/portfolio-mode/PortfolioModeProvider', () => ({ usePortfolioMode: () => ({ status: 'ready', mode: 'LIVE', rawInvalidValue: null, setMode: () => {} }) }));
 vi.mock('@/lib/auth/tastytradeToken', () => ({ getAccessToken: async () => 'tok' }));
 vi.mock('@/lib/wheel/chainSearch', () => ({ getWheelQuote: async (s: string) => ({ SOXL: 26, SOXX: 220, NVDA: 130, NVDL: 20, TQQQ: 50, QQQ: 640 } as Record<string, number>)[s] ?? null }));
 const positions = [
