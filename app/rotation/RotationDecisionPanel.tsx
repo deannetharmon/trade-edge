@@ -15,6 +15,8 @@ import { buildOutlook, type Outlook } from '@/lib/rotation/rotationOutlook';
 import { simulateChoices, type ChoiceOdds } from '@/lib/rotation/rotationChoices';
 import { expectedDragPctPerYear, type Bar } from '@/lib/rotation/rotationSignals';
 import type { RotationVerdict } from '@/lib/rotation/rotationVerdict';
+import { plainSummary } from '@/lib/rotation/rotationPlain';
+import { RotationGlossary } from './RotationGlossary';
 
 const YEARS = 10;
 const DAYS = 126;
@@ -69,6 +71,16 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
   const half = sc.half;
   const base = rot.base; const lev = rot.leveraged;
 
+  const six = outlook?.compare.none.find(r => r.days === DAYS) ?? null;
+  const ep = outlook?.analogs.horizons.find(h => h.days === DAYS) ?? null;
+  const plain = plainSummary({
+    base, leveraged: lev, multiple: sc.multiple, stopFloorPct: rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct, stopKind: verdict.stopKind ?? null,
+    down, lossPct: sc.lossPct, paid: sc.paid, floorIn, hasHalf: half.sellShares > 0,
+    odds: odds ? { sellAll: odds.sellAll, hold: odds.hold, holdStopped: odds.holdStopped } : null,
+    risk: six ? { holdDown25: six.holdDown25, rotateDown25: six.rotateDown25 } : null,
+    history: verdict.stop && ep && ep.n > 0 && ep.shareUp != null ? { n: ep.n, higher: Math.round(ep.shareUp * ep.n) } : null,
+  });
+
   const rows: Array<{ id: string; title: string; what: string; m: number; p: number; chance: number | null }> = [
     { id: 'sell-all', title: 'Sell all', what: `Sell ${rot.shares.toLocaleString('en-US')} ${lev}, buy about ${(verdict.advice.buy?.shares ?? 0).toLocaleString('en-US')} ${base}`, m: m10.rotateValue, p: p10.rotateValue, chance: odds?.sellAll ?? null },
     ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy about ${half.buyShares.toLocaleString('en-US')} ${base}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (capped(m10.holdValue, 0.9) + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: odds?.sellHalf ?? null }] : []),
@@ -80,6 +92,12 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
       {down
         ? <p className="text-sm text-amber-200" data-testid="rotation-decision-loss">You are down {sc.lossPct}% ({money(sc.paid - sc.value)}) on {lev}. Selling it locks that loss in.</p>
         : <p className="text-sm text-white/80">You are ahead on {lev} ({money(sc.value - sc.paid)} over what you paid).</p>}
+      <div className="mt-2 rounded border border-sky-400/30 bg-sky-500/5 p-3 text-sm text-white/85" data-testid="rotation-plain">
+        <div className="mb-1 text-xs font-semibold tracking-wide text-sky-200">WHAT THIS MEANS</div>
+        <ul className="list-disc space-y-1 pl-5">{plain.map(l => <li key={l}>{l}</li>)}</ul>
+        <RotationGlossary />
+      </div>
+      <p className="mt-3 text-white/50" data-testid="rotation-howto">How to read the table: each row is what your {money(sc.value)} becomes if you pick that choice and then {base} moves 10% either way. {lev} moves about {sc.multiple}× as much as {base}, which is why holding it swings more.</p>
       <table className="mt-2 w-full text-left">
         <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Your choice</th><th className="text-right font-normal">If {base} falls 10%</th><th className="text-right font-normal">If {base} rises 10%</th><th className="text-right font-normal">{down ? 'Back to cost' : 'Above today'} in 6 months*</th><th /></tr></thead>
         <tbody>{rows.map(r => (

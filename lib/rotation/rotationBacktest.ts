@@ -124,7 +124,7 @@ export function appRuleRun(name: string, pair: Pair, p: StrategyParams): Run | n
         baseRsi: { daily: null, weekly: null, monthly: null }, baseVolPct: volAt(pair.base, t), levVolPct: null, decay: null, expectedDragPctPerYear: null,
       };
       const v = evaluateRotationVerdict(rot, { base: pair.base[t], leveraged: pair.lev[t] }, ctx);
-      if (v.kind === 'ROTATE_NOW') pending = { keep: v.advice.cashOut ?? 0, toBase: rot.leg === 'leveraged', signalDate: pair.dates[t], reason: v.stop ? (v.headline.includes('floor') ? 'stop floor' : 'trend stop') : rot.leg === 'leveraged' ? 'rally' : v.headline.startsWith('Return') ? 're-entry' : 're-lever' };
+      if (v.kind === 'ROTATE_NOW') pending = { keep: v.advice.cashOut ?? 0, toBase: rot.leg === 'leveraged', signalDate: pair.dates[t], reason: v.stop ? (v.stopKind === 'trend' ? 'trend stop' : 'stop floor') : rot.leg === 'leveraged' ? 'rally' : v.headline.startsWith('Return') ? 're-entry' : 're-lever' };
     }
   }
   return { name, equity: { dates, value }, trades, rotations: trades.length, daysInLeveraged: daysInLev, totalDays: value.length, cashTaken, reentries };
@@ -183,6 +183,7 @@ export interface Backtest {
   slices: Array<{ label: string; stats: Record<string, Stats | null> }>;
   grid: GridCell[];
   read: string[];
+  readMore: string[];
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
@@ -190,26 +191,35 @@ const pc = (n: number) => `${n >= 0 ? '+' : ''}${Math.round(n)}%`;
 
 export function backtestRead(bt: Pick<Backtest, 'leveraged' | 'base' | 'runs' | 'stats' | 'grid' | 'slices'>): string[] {
   const out: string[] = [];
-  const app = bt.stats['TradeEdge rule']; const hold = bt.stats[`Hold ${bt.leveraged}`]; const sw = bt.stats['Trend switch'];
+  const app = bt.stats['TradeEdge rule']; const hold = bt.stats[`Hold ${bt.leveraged}`]; const holdBase = bt.stats[`Hold ${bt.base}`];
   const appRun = bt.runs.find(r => r.name === 'TradeEdge rule');
-  if (app && hold) out.push(`The TradeEdge rule turned $10,000 into ${money(app.finalValue)} with a worst drop of ${Math.round(app.maxDrawdownPct)}%. Holding ${bt.leveraged} the whole time gave ${money(hold.finalValue)} with a worst drop of ${Math.round(hold.maxDrawdownPct)}%.`);
+  if (app && hold) out.push(`Your rules turned $10,000 into ${money(app.finalValue)} with a worst drop of ${Math.round(app.maxDrawdownPct)}%. Never selling ${bt.leveraged} gave ${money(hold.finalValue)} with a worst drop of ${Math.round(hold.maxDrawdownPct)}%.`);
+  if (app && hold && holdBase) out.push(`Plain ${bt.base} gave ${money(holdBase.finalValue)} with a worst drop of ${Math.round(holdBase.maxDrawdownPct)}%. ${app.finalValue < hold.finalValue ? `Your rules ended with less than never selling, so what they bought you here was a smaller worst drop, not more money.` : `Your rules ended with more than never selling and with a smaller worst drop.`}`);
   if (appRun) {
     const outPct = Math.round((1 - appRun.daysInLeveraged / appRun.totalDays) * 100);
     out.push(appRun.reentries === 0 && appRun.trades.length > 0
       ? `The rule left ${bt.leveraged} and never returned in this history. It spent ${outPct}% of the time out of ${bt.leveraged}, so in practice it behaved like holding ${bt.base}.`
       : `The rule made ${appRun.rotations} rotation${appRun.rotations === 1 ? '' : 's'}, returned to ${bt.leveraged} ${appRun.reentries} time${appRun.reentries === 1 ? '' : 's'}, and spent ${outPct}% of the time out of ${bt.leveraged}. It took ${money(appRun.cashTaken)} out as cash.`);
   }
-  const noReturn = bt.runs.find(r => r.name === 'Rule without return');
-  if (noReturn && app && bt.stats['Rule without return']) out.push(`Without the way back in, the same rule ended at ${money(bt.stats['Rule without return'].finalValue)} with ${noReturn.rotations} rotation${noReturn.rotations === 1 ? '' : 's'}.`);
-  if (sw && app) out.push(`A plain trend switch (leave on the confirmed stop, return on the same confirmation) ended at ${money(sw.finalValue)} with a worst drop of ${Math.round(sw.maxDrawdownPct)}%.`);
   const finals = bt.grid.map(g => g.stats.finalValue);
   if (finals.length) {
     const lo = Math.min(...finals); const hi = Math.max(...finals);
-    out.push(hi - lo < 1 ? `Every setting gave the same result, because the stop never came into play. This grid says nothing about the settings.` : hi / lo > 1.5 ? `Small changes to the buffer and closes-in-a-row move the result a lot (${money(lo)} to ${money(hi)}). Do not trust any single number here.` : `Across nearby buffer and closes-in-a-row settings the result stayed between ${money(lo)} and ${money(hi)}, so it is not tuned to one setting.`);
+    out.push(hi - lo < 1 ? `Every setting gave the same result, because the stop never came into play. This grid says nothing about the settings.` : hi / lo > 1.25 ? `Small changes to the buffer and closes-in-a-row move the result a lot (${money(lo)} to ${money(hi)}). Do not trust any single number here; treat the dollar result as rough.` : `Across nearby buffer and closes-in-a-row settings the result stayed between ${money(lo)} and ${money(hi)}.`);
   }
   const bear = bt.slices.find(s => s.label.includes('2022'));
-  if (bear?.stats['TradeEdge rule'] && bear.stats[`Hold ${bt.leveraged}`]) out.push(`In 2022 the rule returned ${pc(bear.stats['TradeEdge rule']!.totalReturnPct)} against ${pc(bear.stats[`Hold ${bt.leveraged}`]!.totalReturnPct)} for holding ${bt.leveraged}.`);
+  if (bear?.stats['TradeEdge rule'] && bear.stats[`Hold ${bt.leveraged}`]) out.push(`In 2022 your rules returned ${pc(bear.stats['TradeEdge rule']!.totalReturnPct)} against ${pc(bear.stats[`Hold ${bt.leveraged}`]!.totalReturnPct)} for never selling ${bt.leveraged}.`);
+  else out.push(`This history has no market crash for ${bt.leveraged} in it, so how your rules behave in one is not tested here.`);
   out.push('A backtest shows the past over a few market regimes. It does not predict the next one, and a stop that helped in this history can hurt in another.');
+  return out;
+}
+
+/** The two simpler variations, kept out of the main read: they exist only to show what each part of your rules adds. */
+export function backtestReadMore(bt: Pick<Backtest, 'leveraged' | 'base' | 'runs' | 'stats'>): string[] {
+  const out: string[] = [];
+  const app = bt.stats['TradeEdge rule']; const sw = bt.stats['Trend switch'];
+  const noReturn = bt.runs.find(r => r.name === 'Rule without return');
+  if (noReturn && app && bt.stats['Rule without return']) out.push(`Without the way back in, the same rule ended at ${money(bt.stats['Rule without return'].finalValue)} with ${noReturn.rotations} rotation${noReturn.rotations === 1 ? '' : 's'}.`);
+  if (sw && app) out.push(`A plain trend switch (leave on the confirmed stop, return on the same confirmation) ended at ${money(sw.finalValue)} with a worst drop of ${Math.round(sw.maxDrawdownPct)}%.`);
   return out;
 }
 
@@ -231,5 +241,5 @@ export function runBacktest(base: string, leveraged: string, pair: Pair, params:
     if (r && s) grid.push({ bufferPct: b, confirmCloses: c, stats: s, rotations: r.rotations });
   }
   const partial = { leveraged, base, runs, stats, grid, slices };
-  return { base, leveraged, from: pair.dates[startIdx], to: pair.dates[pair.dates.length - 1], years: Math.round(((pair.dates.length - startIdx) / 252) * 10) / 10, params, runs, stats, slices, grid, read: backtestRead(partial) };
+  return { base, leveraged, from: pair.dates[startIdx], to: pair.dates[pair.dates.length - 1], years: Math.round(((pair.dates.length - startIdx) / 252) * 10) / 10, params, runs, stats, slices, grid, read: backtestRead(partial), readMore: backtestReadMore(partial) };
 }

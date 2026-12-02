@@ -110,7 +110,7 @@ describe('runBacktest', () => {
   });
   it('reads in plain language and ends with the limits', () => {
     const text = bt.read.join(' ');
-    expect(text).toContain('The TradeEdge rule turned $10,000 into');
+    expect(text).toContain('Your rules turned $10,000 into');
     expect(text).toContain('does not predict the next one');
   });
   it('the read says whether the rule ever got back in after a stop', () => {
@@ -138,7 +138,7 @@ describe('runBacktest', () => {
     expect(withReturn.reentries).toBeGreaterThan(0);
     expect(without.trades.every(x => x.to === 'base')).toBe(true);
     expect(withReturn.daysInLeveraged).toBeGreaterThan(without.daysInLeveraged);
-    expect(b2.read.join(' ')).toContain('Without the way back in');
+    expect(b2.readMore.join(' ')).toContain('Without the way back in');
   });
   it('says the grid shows nothing when every setting gave the same result', () => {
     const same = bt.grid.map(g => ({ ...g, stats: { ...g.stats, finalValue: 4000 } }));

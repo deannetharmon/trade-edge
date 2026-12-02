@@ -46,6 +46,24 @@ describe('ROTATION-0009 decision panel', () => {
     expect(h).toBeLessThan(10); expect(m).toBeLessThan(10); expect(a).toBeLessThan(10);
   });
 
+  it('ROTATION-0016: opens with a plain "What this means" box, the trend rule in words, and fills in the chances once the history loads', async () => {
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
+    const box = screen.getByTestId('rotation-plain');
+    expect(box).toHaveTextContent('WHAT THIS MEANS');
+    expect(box).toHaveTextContent('QQQ has been under its 200-day average (its long-term trend line)');
+    expect(box).toHaveTextContent('not a forecast');
+    expect(screen.getByTestId('rotation-howto')).toHaveTextContent('each row is what your $10,375 becomes');
+    await waitFor(() => expect(screen.getByTestId('rotation-plain')).toHaveTextContent('your floor would sell you out in about'));
+    expect(screen.getByTestId('rotation-plain')).toHaveTextContent('Over the next 6 months');
+  });
+
+  it('ROTATION-0016: the glossary is one tap away and defines decay and the 200-day average', async () => {
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => null} now={() => NOW} />);
+    const g = screen.getByTestId('rotation-glossary');
+    expect(g).toHaveTextContent('What do these words mean?');
+    expect(g).toHaveTextContent('Decay:'); expect(g).toHaveTextContent('200-day average:');
+  });
+
   it('says the odds are math, not a forecast, and what the app can send', () => {
     render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
     const note = screen.getByTestId('rotation-decision');

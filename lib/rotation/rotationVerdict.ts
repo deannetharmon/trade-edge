@@ -35,6 +35,8 @@ export interface RotationVerdict {
   effectiveBase: number;
   /** Hold vs rotate numbers, shown when the position is a stop or under what you paid. */
   scenario: HoldVsRotate | null;
+  /** ROTATION-0016: which sell rule fired: the 1x fund's trend, the loss limit (hard floor), or both. Null when no stop fired. */
+  stopKind?: 'trend' | 'floor' | 'both' | null;
 }
 
 export const LOSS_LOCK_PCT = 25;
@@ -69,7 +71,7 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
     : null);
   const value = adv.positionValue ?? 0;
   const paidNow = rot.shares * (rot.leg === 'leveraged' ? rot.legEntryPrice : 0);
-  const done = (kind: RotationVerdictKind, headline: string, reasons: string[], advice: RotationAdvice = adv, stop = false): RotationVerdict => {
+  const done = (kind: RotationVerdictKind, headline: string, reasons: string[], advice: RotationAdvice = adv, stop = false, stopKind: RotationVerdict['stopKind'] = null): RotationVerdict => {
     const underwater = rot.leg === 'leveraged' && value > 0 && value < paidNow;
     const scenario = rot.leg === 'leveraged' && (stop || underwater) ? buildHoldVsRotate(rot, prices) : null;
     const realizedLoss = stop && underwater ? Math.round((paidNow - value) * 100) / 100 : 0;
@@ -77,7 +79,7 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
       kind, headline, reasons: reasons.slice(0, 3), effective, advice, stop, realizedLoss,
       lossLock: stop && underwater && (1 - value / paidNow) * 100 >= LOSS_LOCK_PCT,
       effectiveBase: value > 0 ? Math.min(rot.baseAmount, value) : rot.baseAmount,
-      scenario,
+      scenario, stopKind: stop ? stopKind : null,
     };
   };
 
@@ -103,12 +105,14 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
       const why = [trendHit ? trendReason : '', floorHit ? `Hard floor: ${rot.leveraged} is ${money(adv.positionValue)}, ${Math.round((1 - adv.positionValue / paid) * 100)}% below the ${money(paid)} you paid. Your stop floor is ${floor}%.` : ''].filter(Boolean).join(' ');
       const cash = Math.max(0, Math.round((adv.positionValue - rot.baseAmount) * 100) / 100);
       const buyShares = prices.base && prices.base > 0 ? Math.floor((adv.positionValue - cash) / prices.base) : 0;
-      const label = trendHit && floorHit ? 'trend stop and floor' : trendHit ? 'trend stop' : 'stop floor';
-      const stopAdvice: RotationAdvice = { ...adv, action: 'ROTATE_TO_BASE', cashOut: cash, buy: buyShares ? { symbol: rot.base, shares: buyShares } : null, headline: `Exit ${rot.leveraged} → ${rot.base}: ${label}` };
+      const stopKind: NonNullable<RotationVerdict['stopKind']> = trendHit && floorHit ? 'both' : trendHit ? 'trend' : 'floor';
+      // ROTATION-0016: plain words. The old label ("trend stop and floor") explained nothing.
+      const label = stopKind === 'both' ? `${rot.base}'s trend broke and ${rot.leveraged} is past your loss limit` : stopKind === 'trend' ? `${rot.base}'s trend broke` : `${rot.leveraged} is past your loss limit`;
+      const stopAdvice: RotationAdvice = { ...adv, action: 'ROTATE_TO_BASE', cashOut: cash, buy: buyShares ? { symbol: rot.base, shares: buyShares } : null, headline: `Sell ${rot.leveraged}, buy ${rot.base}: ${label}` };
       const loss = paid - adv.positionValue;
       const lossLine = loss > 0 ? `This sells at a loss of ${money(loss)} (${Math.round((loss / paid) * 100)}% under what you paid). If ${rot.leveraged} recovers, you would not be in it. See hold vs rotate below.` : '';
       const trade = `Sell ${rot.shares.toLocaleString('en-US')} ${rot.leveraged} (about ${money(adv.positionValue)}) and buy about ${buyShares.toLocaleString('en-US')} ${rot.base}${cash > 0 ? `, keeping ${money(cash)} as cash` : ''}.`;
-      return done('ROTATE_NOW', stopAdvice.headline, [why, lossLine, trade].filter(Boolean), stopAdvice, true);
+      return done('ROTATE_NOW', stopAdvice.headline, [why, lossLine, trade].filter(Boolean), stopAdvice, true, stopKind);
     }
     const pendingNote = trendPending ? [trendPending] : [];
     if (adv.action === 'ROTATE_TO_BASE') return done('ROTATE_NOW', adv.headline, [...adv.lines, ...note]);

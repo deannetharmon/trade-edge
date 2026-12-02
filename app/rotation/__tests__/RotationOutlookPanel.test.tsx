@@ -50,7 +50,7 @@ describe('ROTATION-0006 outlook section', () => {
     const before = table.textContent;
     await userEvent.click(screen.getByRole('button', { name: '1 month' }));
     expect(screen.getByTestId('rotation-outlook-compare')).toHaveTextContent('1 month from now');
-    await userEvent.click(screen.getByRole('radio', { name: /Its own pace/ }));
+    await userEvent.click(screen.getByRole('radio', { name: /keeps its 10-year pace/ }));
     expect(screen.getByTestId('rotation-outlook-compare').textContent).not.toBe(before);
   });
 

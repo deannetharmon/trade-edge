@@ -27,11 +27,11 @@ function OutlookBody({ o }: { o: Outlook }) {
   const th = 'py-0.5 text-right font-normal';
   return (
     <div className="space-y-3" data-testid="rotation-outlook">
-      <p>{o.base} volatility today: <b>{o.volPct}%</b> a year (last 60 trading days, as of {o.asOf}). The odds below come from that and from the last {o.years} years of daily closes. {o.leveraged} is modeled as a daily-reset {o.multiple}x fund.</p>
+      <p>How likely is each outcome? These odds come from simulating thousands of possible price paths. They use how much {o.base} has been swinging lately (<b>{o.volPct}%</b> a year, last 60 trading days, as of {o.asOf}) and the last {o.years} years of daily closes. {o.leveraged} is modeled as a daily-reset {o.multiple}x fund. They show what is likely, not what will happen.</p>
       <fieldset className="flex flex-wrap gap-3">
         <legend className="sr-only">Assumption about the average drift</legend>
-        <label className="flex items-center gap-1"><input type="radio" name={`drift-${o.leveraged}`} checked={drift === 'none'} onChange={() => setDrift('none')} /> No drift: {o.base} goes nowhere on average</label>
-        <label className="flex items-center gap-1"><input type="radio" name={`drift-${o.leveraged}`} checked={drift === 'history'} onChange={() => setDrift('history')} disabled={o.historyDriftPct == null} /> Its own pace over {o.years} years ({o.historyDriftPct ?? '—'}% a year)</label>
+        <label className="flex items-center gap-1"><input type="radio" name={`drift-${o.leveraged}`} checked={drift === 'none'} onChange={() => setDrift('none')} /> Assume {o.base} goes nowhere on average</label>
+        <label className="flex items-center gap-1"><input type="radio" name={`drift-${o.leveraged}`} checked={drift === 'history'} onChange={() => setDrift('history')} disabled={o.historyDriftPct == null} /> Assume {o.base} keeps its {o.years}-year pace ({o.historyDriftPct ?? '—'}% a year)</label>
       </fieldset>
 
       <div>
@@ -64,7 +64,7 @@ function OutlookBody({ o }: { o: Outlook }) {
           <>
             <p>Since {a.firstDate}, the stop would have fired <b>{a.episodes}</b> time{a.episodes === 1 ? '' : 's'}{a.reversedWithin21Share != null ? `, and in ${Math.round(a.reversedWithin21Share * 100)}% of them ${o.base} was back above its 200-day average within a month` : ''}.</p>
             <table className="mt-1 w-full text-left">
-              <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Then, {o.base} was higher after</th><th className={th}>Episodes</th><th className={th}>Higher</th><th className={th}>Median move</th><th className={th}>Typical low before</th><th className={th}>Any day (higher)</th></tr></thead>
+              <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Time after the stop</th><th className={th}>Past stops measured</th><th className={th}>{o.base} was higher</th><th className={th}>Middle move</th><th className={th}>Typical dip on the way</th><th className={th}>For comparison: any day</th></tr></thead>
               <tbody>{a.horizons.map(h => <tr key={h.days} className="border-t border-white/5"><td className="py-0.5">{HORIZON_LABEL[h.days]}</td><td className="text-right">{h.n}</td><td className="text-right">{h.shareUp == null ? '—' : pct(h.shareUp)}</td><td className="text-right">{h.medianReturnPct == null ? '—' : `${h.medianReturnPct > 0 ? '+' : ''}${h.medianReturnPct.toFixed(1)}%`}</td><td className="text-right">{h.medianWorstDipPct == null ? '—' : `${h.medianWorstDipPct.toFixed(1)}%`}</td><td className="text-right">{h.allDaysShareUp == null ? '—' : pct(h.allDaysShareUp)}</td></tr>)}</tbody>
             </table>
             {(a.horizons[1]?.n ?? 0) < 10 && <p className="mt-1 text-amber-200/90">Few episodes ({a.horizons[1]?.n ?? 0} with three months of data). Treat this as a hint, not a rule. Several of them also overlap in time, so they are not independent.</p>}

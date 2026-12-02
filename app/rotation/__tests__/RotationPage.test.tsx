@@ -82,7 +82,7 @@ describe('ROTATION-0002 page', () => {
       return { ok: true, json: async () => ({ rotations: [rot] }) };
     }));
     render(<RotationPage />);
-    expect(await screen.findByText('Exit TQQQ → QQQ: stop floor')).toBeInTheDocument();
+    expect(await screen.findByText('Sell TQQQ, buy QQQ: TQQQ is past your loss limit')).toBeInTheDocument();
     const panel = await screen.findByTestId('rotation-scenarios');
     expect(panel).toHaveTextContent('Already past your stop floor of $51.19');
     expect(panel).toHaveTextContent('Estimates');
@@ -162,7 +162,7 @@ describe('ROTATION-0002 page', () => {
     expect(details.contains(screen.getByTestId('rotation-scenarios'))).toBe(true);
     expect(details.contains(screen.getByTestId('rotation-backtest-section'))).toBe(true);
     expect(details.contains(screen.getByTestId('rotation-outlook-section'))).toBe(true);
-    expect(screen.getByTestId('rotation-headline')).toHaveTextContent('Exit TQQQ → QQQ');
+    expect(screen.getByTestId('rotation-headline')).toHaveTextContent('Sell TQQQ, buy QQQ');
   });
 
   it('0012: every leveraged holding is one card with the decision view, and the Preview buttons wait for tracking', async () => {

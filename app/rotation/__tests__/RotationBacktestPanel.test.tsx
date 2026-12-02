@@ -33,11 +33,14 @@ describe('ROTATION-0007 backtest section', () => {
     const body = await screen.findByTestId('rotation-backtest');
     expect(fetchBars).toHaveBeenCalledWith('QQQ', undefined, 10);
     expect(fetchBars).toHaveBeenCalledWith('TQQQ', undefined, 10);
-    for (const name of ['Hold TQQQ', 'Hold QQQ', 'Trend switch', 'TradeEdge rule']) expect(body).toHaveTextContent(name);
+    for (const name of ['Never sell (hold TQQQ)', 'Just own QQQ', 'Your rules', 'Trend switch', 'Rule without return']) expect(body).toHaveTextContent(name);
     expect(body).toHaveTextContent('2022 bear market');
     expect(body).toHaveTextContent('Last 3 years');
     expect(screen.getByTestId('rotation-backtest-grid')).toHaveTextContent('◄ yours');
-    expect(screen.getByTestId('rotation-backtest-read')).toHaveTextContent('The TradeEdge rule turned $10,000 into');
+    expect(screen.getByTestId('rotation-backtest-more')).toHaveTextContent('Trend switch');
+    expect(body).toHaveTextContent('Worst drop: the biggest fall from a high point to a later low');
+    expect(body).not.toHaveTextContent('not tuned to one setting');
+    expect(screen.getByTestId('rotation-backtest-read')).toHaveTextContent('Your rules turned $10,000 into');
     expect(body).toHaveTextContent('Not a forecast and not advice');
     expect(body).toHaveTextContent('traded at the next close');
   });

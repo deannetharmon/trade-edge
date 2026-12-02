@@ -17,7 +17,7 @@ describe('0004c: a stop on a losing position', () => {
   it('names the rule, the dollar trade and the loss, and caps the base at what you hold', () => {
     const v = evaluateRotationVerdict(tqqq(), px, ctx());
     expect(v).toMatchObject({ kind: 'ROTATE_NOW', stop: true, lossLock: true, effectiveBase: 10556 });
-    expect(v.headline).toBe('Exit TQQQ → QQQ: trend stop');
+    expect(v.headline).toBe("Sell TQQQ, buy QQQ: QQQ's trend broke");
     expect(v.realizedLoss).toBe(5194);
     expect(v.reasons.join(' ')).toContain('loss of $5,194');
     expect(v.reasons.join(' ')).toContain('Sell 200 TQQQ');
@@ -35,7 +35,7 @@ describe('0004c: a stop on a losing position', () => {
   it('the hard floor still exits on its own, and is labeled stop floor', () => {
     const v = evaluateRotationVerdict(tqqq(), { base: 640, leveraged: 50 }, ctx({ baseBelowSmaStreak: 0, baseAboveSma200: true }));
     expect(v).toMatchObject({ kind: 'ROTATE_NOW', stop: true });
-    expect(v.headline).toBe('Exit TQQQ → QQQ: stop floor');
+    expect(v.headline).toBe('Sell TQQQ, buy QQQ: TQQQ is past your loss limit');
   });
   it('a stop on a position that is ahead has no loss and no loss-lock', () => {
     const v = evaluateRotationVerdict(tqqq({ legEntryPrice: 40 }), px, ctx());
