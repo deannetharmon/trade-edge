@@ -18,6 +18,7 @@ import { evaluateRotationVerdict, type RotationVerdictKind } from '@/lib/rotatio
 import type { HoldVsRotate } from '@/lib/rotation/rotationScenarios';
 import { RotationOrderFlow } from './RotationOrderFlow';
 import { RotationOutlookSection } from './RotationOutlookPanel';
+import { RotationBacktestSection } from './RotationBacktestPanel';
 import { useRotationOrdersEnabled } from '@/lib/rotation/useRotationOrdersEnabled';
 import {
   applyRotation, createRotation, currentSymbol, ROTATION_DEFAULTS, ROTATION_GUARDRAIL_DEFAULTS, totalCashOut, updateRotationRules,
@@ -222,6 +223,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       <ContextStrip rot={rot} ctx={ctx} />
       {verdict.scenario && <HoldVsRotatePanel rot={rot} sc={verdict.scenario} />}
       <RotationOutlookSection rot={rot} prices={prices} verdict={verdict} />
+      <RotationBacktestSection rot={rot} />
       <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} />
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
