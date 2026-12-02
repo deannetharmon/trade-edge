@@ -1,0 +1,85 @@
+'use client';
+// app/rotation/RotationDecisionPanel.tsx
+//
+// ROTATION-0009 -- the decision view for a leveraged position that is down or past a stop: three choices side by side with only the numbers
+// that matter. Nothing is highlighted or pre-selected (the choice is yours). Everything else sits under "Details" on the card.
+// Odds are the "QQQ goes nowhere on average" case over six months: math, not a forecast.
+
+import { useEffect, useState } from 'react';
+import { completedDailyCloses } from '@/lib/indicators/completedBars';
+import { fetchRotationBars } from '@/lib/rotation/rotationBars';
+import { ROTATION_GUARDRAIL_DEFAULTS, nyDateOf, type Rotation } from '@/lib/rotation/rotationEngine';
+import { buildOutlook, probMixAtLeast, type Outlook } from '@/lib/rotation/rotationOutlook';
+import type { Bar } from '@/lib/rotation/rotationSignals';
+import type { RotationVerdict } from '@/lib/rotation/rotationVerdict';
+
+const YEARS = 10;
+const DAYS = 126;
+const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
+const pctText = (p: number) => (p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
+
+export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now }: {
+  rot: Rotation; prices: { base: number | null; leveraged: number | null }; verdict: RotationVerdict;
+  fetchBars?: (symbol: string, fetchImpl?: typeof fetch, years?: number) => Promise<Bar[] | null>; now?: () => number;
+}) {
+  const sc = verdict.scenario;
+  const [outlook, setOutlook] = useState<Outlook | null>(null);
+  const [odds, setOdds] = useState<'loading' | 'ready' | 'none'>('loading');
+  const bufferPct = rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct;
+  const confirmN = rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses;
+  const key = sc ? `${rot.id}:${rot.base}:${sc.multiple}:${Math.round(sc.value)}:${Math.round(sc.paid)}` : '';
+
+  useEffect(() => {
+    if (!sc) return;
+    let live = true;
+    (async () => {
+      try {
+        const bars = await fetchBars(rot.base, undefined, YEARS);
+        const closes = bars ? completedDailyCloses(bars, new Date(now())) : null;
+        if (!bars || !closes) { if (live) setOdds('none'); return; }
+        const dates = bars.slice(0, closes.length).map(b => nyDateOf(b.t * 1000));
+        const o = buildOutlook({ base: rot.base, leveraged: rot.leveraged, multiple: sc.multiple, value: sc.value, paid: sc.paid, bufferPct, confirmCloses: confirmN, stop: verdict.stop }, closes, dates, YEARS);
+        if (live) { setOutlook(o); setOdds(o ? 'ready' : 'none'); }
+      } catch { if (live) setOdds('none'); }
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (!sc) return null;
+  const down = sc.lossPct > 0;
+  const at = (movePct: number) => sc.rows.find(r => r.movePct === movePct);
+  const m10 = at(-10); const p10 = at(10);
+  if (!m10 || !p10) return null;
+  const target = down ? sc.paid / sc.value : 1;
+  const row = outlook?.compare.none.find(r => r.days === DAYS);
+  const holdP = row ? (down ? row.holdBackAtCost : row.holdAbove) : null;
+  const rotateP = row ? (down ? row.rotateBackAtCost : row.rotateAbove) : null;
+  const halfP = outlook ? probMixAtLeast(target, 0.5, sc.multiple, outlook.volPct, 0, DAYS) : null;
+  const cell = (p: number | null) => (p == null ? (odds === 'loading' ? '…' : '—') : pctText(p));
+  const half = sc.half;
+  const base = rot.base; const lev = rot.leveraged;
+
+  const rows: Array<{ id: string; title: string; what: string; m: number; p: number; chance: number | null }> = [
+    { id: 'sell-all', title: 'Sell all', what: `Sell ${rot.shares.toLocaleString('en-US')} ${lev}, buy about ${(verdict.advice.buy?.shares ?? 0).toLocaleString('en-US')} ${base}`, m: m10.rotateValue, p: p10.rotateValue, chance: rotateP },
+    ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy about ${half.buyShares.toLocaleString('en-US')} ${base}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (m10.holdValue + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: halfP }] : []),
+    { id: 'hold', title: `Hold ${lev}`, what: sc.floorDistancePct > 0 ? `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. Your floor sells it at $${sc.floorPrice.toFixed(2)}, ${sc.floorDistancePct}% from today` : `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. It is already past your $${sc.floorPrice.toFixed(2)} floor`, m: m10.holdValue, p: p10.holdValue, chance: holdP },
+  ];
+
+  return (
+    <div className="mt-3 rounded border border-white/10 bg-black/20 p-3 text-xs text-white/70" data-testid="rotation-decision">
+      {down
+        ? <p className="text-sm text-amber-200" data-testid="rotation-decision-loss">You are down {sc.lossPct}% ({money(sc.paid - sc.value)}) on {lev}. Selling it locks that loss in.</p>
+        : <p className="text-sm text-white/80">You are ahead on {lev} ({money(sc.value - sc.paid)} over what you paid).</p>}
+      <table className="mt-2 w-full text-left">
+        <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Your choice</th><th className="text-right font-normal">If {base} falls 10%</th><th className="text-right font-normal">If {base} rises 10%</th><th className="text-right font-normal">{down ? 'Back to cost' : 'Above today'} in 6 months*</th></tr></thead>
+        <tbody>{rows.map(r => (
+          <tr key={r.id} className="border-t border-white/5 align-top" data-testid={`rotation-choice-${r.id}`}>
+            <td className="py-1 pr-2"><div className="font-semibold text-white/90">{r.title}</div><div className="text-white/50">{r.what}</div></td>
+            <td className="text-right">{money(r.m)}</td><td className="text-right">{money(r.p)}</td><td className="text-right">{cell(r.chance)}</td>
+          </tr>))}</tbody>
+      </table>
+      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from volatility math. Not a forecast, and no one can say whether this is the low. The app sends the &ldquo;sell all&rdquo; orders; for half, enter the order in your broker.</p>
+    </div>
+  );
+}

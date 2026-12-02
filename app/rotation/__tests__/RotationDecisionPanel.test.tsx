@@ -1,0 +1,80 @@
+import React from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { RotationDecisionPanel } from '../RotationDecisionPanel';
+import { createRotation } from '@/lib/rotation/rotationEngine';
+import { evaluateRotationVerdict } from '@/lib/rotation/rotationVerdict';
+import type { Bar, RotationContext } from '@/lib/rotation/rotationSignals';
+
+const NOW = Date.parse('2026-12-02T15:00:00Z');
+const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750, now: new Date('2026-12-01T12:00:00Z') });
+const ctx = (over: Partial<RotationContext> = {}): RotationContext => ({ asOf: '2026-12-01', baseClose: 670, baseSma200: 684, baseAboveSma200: false, baseBelowSmaStreak: 5, baseRsi: { daily: 50, weekly: 43, monthly: 58 }, baseVolPct: 32, levVolPct: 90, decay: null, expectedDragPctPerYear: 26, ...over });
+const prices = { base: 664.63, leveraged: 51.875 };
+
+function bars(): Bar[] {
+  const out: Bar[] = []; const start = Date.parse('2017-01-03T21:00:00Z') / 1000; let price = 100;
+  for (let i = 0; i < 2400; i += 1) { price *= 1 + 0.0004 + 0.015 * Math.sin(i / 5) + 0.01 * Math.sin(i * 1.3); out.push({ t: start + i * 86400, c: price }); }
+  return out;
+}
+
+describe('ROTATION-0009 decision panel', () => {
+  const verdict = evaluateRotationVerdict(rot, prices, ctx());
+
+  it('shows the loss line and three choices with the numbers that matter, none highlighted', async () => {
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
+    expect(screen.getByTestId('rotation-decision-loss')).toHaveTextContent('You are down 34.13% ($5,375) on TQQQ. Selling it locks that loss in.');
+    const all = screen.getByTestId('rotation-choice-sell-all'); const half = screen.getByTestId('rotation-choice-sell-half'); const hold = screen.getByTestId('rotation-choice-hold');
+    expect(all).toHaveTextContent('Sell 200 TQQQ, buy about 15 QQQ');
+    expect(half).toHaveTextContent('Sell 100 TQQQ'); expect(half).toHaveTextContent('keep 100 TQQQ');
+    expect(hold).toHaveTextContent('Your floor sells it at $51.19, 1.32% from today');
+    // dollars at -10% / +10%: hold is the 3x move, rotate the 1x move, half is in between
+    expect(hold).toHaveTextContent('$7,262'); expect(hold).toHaveTextContent('$13,488');
+    expect(all).toHaveTextContent('$9,338'); expect(all).toHaveTextContent('$11,413');
+    expect(half).toHaveTextContent('$8,300'); expect(half).toHaveTextContent('$12,451');
+    for (const el of [all, half, hold]) { expect(el.className).not.toMatch(/emerald|selected|ring/); expect(el.querySelector('input,button')).toBeNull(); }
+    // the chance of being back at cost fills in once the history loads; the 3x fund has the better chance, half sits between
+    await waitFor(() => expect(within(hold).queryByText('…')).toBeNull());
+    const pct = (el: HTMLElement) => { const t = el.querySelectorAll('td')[3].textContent ?? ''; return t.startsWith('<') ? 0 : parseInt(t, 10); };
+    const h = pct(hold); const m = pct(half); const a = pct(all);
+    expect(h).toBeGreaterThan(a);
+    expect(m).toBeGreaterThanOrEqual(a); expect(m).toBeLessThanOrEqual(h);
+  });
+
+  it('says the odds are math, not a forecast, and what the app can send', () => {
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
+    const note = screen.getByTestId('rotation-decision');
+    expect(note).toHaveTextContent('Not a forecast');
+    expect(note).toHaveTextContent('for half, enter the order in your broker');
+  });
+
+  it('shows a dash for the chance when the history cannot be loaded, and the rest still shows', async () => {
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => null} now={() => NOW} />);
+    await waitFor(() => expect(within(screen.getByTestId('rotation-choice-hold')).getByText('—')).toBeInTheDocument());
+    expect(screen.getByTestId('rotation-choice-hold')).toHaveTextContent('$7,262');
+  });
+
+  it('a stop on a position that is ahead has no loss line, and compares the chance of staying above today', async () => {
+    const ahead = { ...rot, legEntryPrice: 40 };
+    const v = evaluateRotationVerdict(ahead, prices, ctx());
+    render(<RotationDecisionPanel rot={ahead} prices={prices} verdict={v} fetchBars={async () => bars()} now={() => NOW} />);
+    expect(screen.queryByTestId('rotation-decision-loss')).toBeNull();
+    expect(screen.getByTestId('rotation-decision')).toHaveTextContent('You are ahead on TQQQ');
+    expect(screen.getByTestId('rotation-decision')).toHaveTextContent('Above today in 6 months');
+  });
+
+  it('draws nothing when there is no hold-vs-rotate comparison (a plain Hold in profit)', () => {
+    const fine = { ...rot, legEntryPrice: 40 };
+    const v = evaluateRotationVerdict(fine, { base: 700, leveraged: 60 }, ctx({ baseAboveSma200: true, baseBelowSmaStreak: 0 }));
+    expect(v.scenario).toBeNull();
+    const { container } = render(<RotationDecisionPanel rot={fine} prices={{ base: 700, leveraged: 60 }} verdict={v} fetchBars={async () => bars()} now={() => NOW} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('fetches the history once for the position, not on every redraw', async () => {
+    const fetchBars = vi.fn(async () => bars());
+    const { rerender } = render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={fetchBars} now={() => NOW} />);
+    await waitFor(() => expect(fetchBars).toHaveBeenCalledTimes(1));
+    rerender(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={fetchBars} now={() => NOW + 1000} />);
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+  });
+});

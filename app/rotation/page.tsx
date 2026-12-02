@@ -19,6 +19,7 @@ import type { HoldVsRotate } from '@/lib/rotation/rotationScenarios';
 import { RotationOrderFlow } from './RotationOrderFlow';
 import { RotationOutlookSection } from './RotationOutlookPanel';
 import { RotationBacktestSection } from './RotationBacktestPanel';
+import { RotationDecisionPanel } from './RotationDecisionPanel';
 import { useRotationOrdersEnabled } from '@/lib/rotation/useRotationOrdersEnabled';
 import {
   applyRotation, createRotation, currentSymbol, ROTATION_DEFAULTS, ROTATION_GUARDRAIL_DEFAULTS, totalCashOut, updateRotationRules,
@@ -220,11 +221,26 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
           <div className="font-semibold text-emerald-400">Cash taken out so far: {money(totalCashOut(rot))}</div>
         </div>
       </div>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
-      <ContextStrip rot={rot} ctx={ctx} />
-      {verdict.scenario && <HoldVsRotatePanel rot={rot} sc={verdict.scenario} />}
-      <RotationOutlookSection rot={rot} prices={prices} verdict={verdict} />
-      <RotationBacktestSection rot={rot} />
+      {verdict.scenario ? (
+        <>
+          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} />
+          <details className="mt-3 text-xs text-white/60" data-testid="rotation-details">
+            <summary className="cursor-pointer">Details: the reasons, odds, history and backtest</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
+            <ContextStrip rot={rot} ctx={ctx} />
+            <HoldVsRotatePanel rot={rot} sc={verdict.scenario} />
+            <RotationOutlookSection rot={rot} prices={prices} verdict={verdict} />
+            <RotationBacktestSection rot={rot} />
+          </details>
+        </>
+      ) : (
+        <>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
+          <ContextStrip rot={rot} ctx={ctx} />
+          <RotationOutlookSection rot={rot} prices={prices} verdict={verdict} />
+          <RotationBacktestSection rot={rot} />
+        </>
+      )}
       <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} />
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">

@@ -143,4 +143,19 @@ describe('ROTATION-0002 page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save rules' }));
     await waitFor(() => expect(saved.rotations[0].trendReentry).toBe(false));
   });
+
+  it('0009: a position under water shows the loss and three choices up front, with the reasons, odds and backtest collapsed under Details', async () => {
+    const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ rotations: [rot] }) })));
+    render(<RotationPage />);
+    const loss = await screen.findByTestId('rotation-decision-loss');
+    const details = screen.getByTestId('rotation-details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.contains(loss)).toBe(false);
+    for (const id of ['sell-all', 'sell-half', 'hold']) expect(details.contains(screen.getByTestId(`rotation-choice-${id}`))).toBe(false);
+    expect(details.contains(screen.getByTestId('rotation-scenarios'))).toBe(true);
+    expect(details.contains(screen.getByTestId('rotation-backtest-section'))).toBe(true);
+    expect(details.contains(screen.getByTestId('rotation-outlook-section'))).toBe(true);
+    expect(screen.getByTestId('rotation-headline')).toHaveTextContent('Exit TQQQ → QQQ');
+  });
 });

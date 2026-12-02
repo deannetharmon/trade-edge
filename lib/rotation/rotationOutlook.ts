@@ -41,6 +41,24 @@ export function probFundAtLeast(ratio: number, multiple: number, volPct: number,
   const { mean, sd } = fundLogMoments(multiple, volPct, driftPctPerYear, days);
   return 1 - normCdf((Math.log(ratio) - mean) / sd);
 }
+/** Chance the 1x fund ends at or above `ratio` times today's price (any ratio). */
+export function probBaseAtLeast(ratio: number, volPct: number, driftPctPerYear: number, days: number): number {
+  const s = volPct / 100; const t = days / YEAR; const mu = driftPctPerYear / 100;
+  return 1 - normCdf((Math.log(ratio) - (mu - (s * s) / 2) * t) / (s * Math.sqrt(t)));
+}
+
+/**
+ * Chance a position split between the leveraged fund (`fraction` of today's value) and the 1x fund ends at or above `ratio` times today's value.
+ * The mix grows with the 1x move, so the question becomes "is the 1x move big enough", solved by bisection on the same model as the rest.
+ */
+export function probMixAtLeast(ratio: number, fraction: number, multiple: number, volPct: number, driftPctPerYear: number, days: number): number {
+  const s = volPct / 100; const t = days / YEAR;
+  const mixAt = (x: number) => fraction * Math.exp(multiple * Math.log(x) - ((multiple * multiple - multiple) / 2) * s * s * t) + (1 - fraction) * x;
+  let lo = 1e-6; let hi = 1e6;
+  for (let i = 0; i < 200; i += 1) { const mid = Math.sqrt(lo * hi); if (mixAt(mid) >= ratio) hi = mid; else lo = mid; }
+  return probBaseAtLeast(hi, volPct, driftPctPerYear, days);
+}
+
 export const medianRatio = (multiple: number, volPct: number, drift: number, days: number) => Math.exp(fundLogMoments(multiple, volPct, drift, days).mean);
 export const meanRatio = (multiple: number, drift: number, days: number) => Math.exp((multiple * (drift / 100) * days) / YEAR);
 
