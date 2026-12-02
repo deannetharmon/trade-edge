@@ -58,15 +58,17 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
   const floorIn = sc.floorDistancePct > 0;
   const floorValue = rot.shares * sc.floorPrice;
   const odds = useMemo<ChoiceOdds | null>(() => (outlook ? simulateChoices({ multiple: sc.multiple, volPct: outlook.volPct, days: DAYS, target, floorRatio: floorIn ? floorValue / sc.value : null }) : null), [outlook, sc.multiple, sc.value, target, floorIn, floorValue]);
-  const capped = (v: number) => (floorIn ? Math.max(v, floorValue) : v);
+  // On a smooth path to a 1x move, the floor sells the leveraged fund when it is down floorDistance%; the money then goes into the 1x fund and follows it from there.
+  const xAtFloor = 1 - sc.floorDistancePct / 100 / sc.multiple;
+  const capped = (v: number, factor: number) => (floorIn && v < floorValue ? floorValue * (factor / xAtFloor) : v);
   const cell = (p: number | null) => (p == null ? (oddsState === 'loading' ? '…' : '—') : pctText(p));
   const half = sc.half;
   const base = rot.base; const lev = rot.leveraged;
 
   const rows: Array<{ id: string; title: string; what: string; m: number; p: number; chance: number | null }> = [
     { id: 'sell-all', title: 'Sell all', what: `Sell ${rot.shares.toLocaleString('en-US')} ${lev}, buy about ${(verdict.advice.buy?.shares ?? 0).toLocaleString('en-US')} ${base}`, m: m10.rotateValue, p: p10.rotateValue, chance: odds?.sellAll ?? null },
-    ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy about ${half.buyShares.toLocaleString('en-US')} ${base}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (capped(m10.holdValue) + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: odds?.sellHalf ?? null }] : []),
-    { id: 'hold', title: floorIn ? `Hold ${lev}, floor stays` : `Hold ${lev}, against your rule`, what: floorIn ? `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. Your floor sells it at $${sc.floorPrice.toFixed(2)}, ${sc.floorDistancePct}% from today${odds ? `. The floor sells you in about ${pctText(odds.holdStopped)} of cases over 6 months` : ''}` : `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. It is already past your $${sc.floorPrice.toFixed(2)} floor, so your rule says sell`, m: capped(m10.holdValue), p: p10.holdValue, chance: odds?.hold ?? null },
+    ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy about ${half.buyShares.toLocaleString('en-US')} ${base}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (capped(m10.holdValue, 0.9) + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: odds?.sellHalf ?? null }] : []),
+    { id: 'hold', title: floorIn ? `Hold ${lev}, floor stays` : `Hold ${lev}, against your rule`, what: floorIn ? `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. Your floor sells it at $${sc.floorPrice.toFixed(2)}, ${sc.floorDistancePct}% from today${odds ? `. The floor sells you in about ${pctText(odds.holdStopped)} of cases over 6 months` : ''}` : `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. It is already past your $${sc.floorPrice.toFixed(2)} floor, so your rule says sell`, m: capped(m10.holdValue, 0.9), p: p10.holdValue, chance: odds?.hold ?? null },
   ];
 
   return (
@@ -82,7 +84,7 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
             <td className="text-right">{money(r.m)}</td><td className="text-right">{money(r.p)}</td><td className="text-right">{cell(r.chance)}</td>
           </tr>))}</tbody>
       </table>
-      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it; a ${sc.multiple}× fund can gap past it, so a real sale can be lower. ` : ''}{outlook ? `Waiting also costs decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year at today's volatility if ${base} goes nowhere. It is in the chances, not in the dollar columns. ` : ''}Not a forecast, and no one can say whether this is the low. The app sends the &ldquo;sell all&rdquo; orders; for half, enter the order in your broker.</p>
+      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}Not a forecast. The app sends the &ldquo;sell all&rdquo; orders; for half, use your broker.</p>
     </div>
   );
 }
