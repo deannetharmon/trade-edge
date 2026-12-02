@@ -13,6 +13,7 @@
 
 import { evaluateRotation, releversThisCycle, ROTATION_GUARDRAIL_DEFAULTS, type Rotation, type RotationAdvice, type RotationPrices } from './rotationEngine';
 import { REFERENCE_BASE_VOL_PCT, type RotationContext } from './rotationSignals';
+import { buildHoldVsRotate, type HoldVsRotate } from './rotationScenarios';
 
 export type RotationVerdictKind = 'ROTATE_NOW' | 'GETTING_CLOSE' | 'HOLD' | 'WAIT';
 
@@ -26,7 +27,17 @@ export interface RotationVerdict {
   /** The trade the verdict describes: cash to take out and what to buy. Null for Hold and Wait. */
   advice: RotationAdvice;
   stop: boolean;
+  /** ROTATION-0004c: dollars a stop would lock in as a loss (0 when ahead or not a stop). */
+  realizedLoss: number;
+  /** A stop on a position down this much or more needs an explicit OK before it is recorded. */
+  lossLock: boolean;
+  /** The base amount actually kept in: never more than what you hold. */
+  effectiveBase: number;
+  /** Hold vs rotate numbers, shown when the position is a stop or under what you paid. */
+  scenario: HoldVsRotate | null;
 }
+
+export const LOSS_LOCK_PCT = 25;
 
 /** Above this annual volatility of the 1x fund, re-leveraging waits. */
 export const HIGH_BASE_VOL_PCT = 60;
@@ -51,25 +62,54 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
   const trendStopOn = rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop;
   const floor = rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct;
   const maxRelevers = rot.maxRelevers ?? ROTATION_GUARDRAIL_DEFAULTS.maxRelevers;
-  const done = (kind: RotationVerdictKind, headline: string, reasons: string[], advice: RotationAdvice = adv, stop = false): RotationVerdict =>
-    ({ kind, headline, reasons: reasons.slice(0, 3), effective, advice, stop });
+  const value = adv.positionValue ?? 0;
+  const paidNow = rot.shares * (rot.leg === 'leveraged' ? rot.legEntryPrice : 0);
+  const done = (kind: RotationVerdictKind, headline: string, reasons: string[], advice: RotationAdvice = adv, stop = false): RotationVerdict => {
+    const underwater = rot.leg === 'leveraged' && value > 0 && value < paidNow;
+    const scenario = rot.leg === 'leveraged' && (stop || underwater) ? buildHoldVsRotate(rot, prices) : null;
+    const realizedLoss = stop && underwater ? Math.round((paidNow - value) * 100) / 100 : 0;
+    return {
+      kind, headline, reasons: reasons.slice(0, 3), effective, advice, stop, realizedLoss,
+      lossLock: stop && underwater && (1 - value / paidNow) * 100 >= LOSS_LOCK_PCT,
+      effectiveBase: value > 0 ? Math.min(rot.baseAmount, value) : rot.baseAmount,
+      scenario,
+    };
+  };
 
   if (adv.positionValue == null) return done('WAIT', adv.headline, adv.lines);
 
   if (rot.leg === 'leveraged') {
     const paid = rot.shares * rot.legEntryPrice;
-    const stopReasons: string[] = [];
-    if (trendStopOn && ctx?.baseAboveSma200 === false && ctx.baseSma200 != null) stopReasons.push(`${rot.base} closed at ${ctx.baseClose?.toFixed(2)}, below its 200-day average of ${ctx.baseSma200.toFixed(2)}. The trend stop says leave ${rot.leveraged}.`);
-    if (adv.positionValue <= paid * (1 - floor / 100)) stopReasons.push(`${rot.leveraged} is ${money(adv.positionValue)}, ${Math.round((1 - adv.positionValue / paid) * 100)}% below the ${money(paid)} you paid. Your stop floor is ${floor}%.`);
-    if (stopReasons.length > 0) {
+    const bufferPct = rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct;
+    const confirmN = rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses;
+    const streak = ctx?.baseBelowSmaStreak;
+    let trendHit = false;
+    let trendReason = '';
+    let trendPending = '';
+    if (trendStopOn && ctx?.baseAboveSma200 === false && ctx.baseSma200 != null) {
+      const gap = ctx.baseClose != null ? Math.round((1 - ctx.baseClose / ctx.baseSma200) * 1000) / 10 : null;
+      const levels = `${ctx.baseClose?.toFixed(2)} against its 200-day average of ${ctx.baseSma200.toFixed(2)}`;
+      if (streak == null) { trendHit = true; trendReason = `${rot.base} closed at ${ctx.baseClose?.toFixed(2)}, below its 200-day average of ${ctx.baseSma200.toFixed(2)}. The trend stop says leave ${rot.leveraged}.`; }
+      else if (streak >= confirmN) { trendHit = true; trendReason = `Trend stop: ${rot.base} has closed ${streak} days in a row at least ${bufferPct}% under its 200-day average (${levels}). The rule says leave ${rot.leveraged}.`; }
+      else trendPending = `${rot.base} is ${gap}% under its 200-day average (${levels}), but the stop waits for ${confirmN} closes in a row at least ${bufferPct}% under it. That is ${streak} so far, so one dip below the line is not yet a stop.`;
+    }
+    const floorHit = adv.positionValue <= paid * (1 - floor / 100);
+    if (trendHit || floorHit) {
+      const why = [trendHit ? trendReason : '', floorHit ? `Hard floor: ${rot.leveraged} is ${money(adv.positionValue)}, ${Math.round((1 - adv.positionValue / paid) * 100)}% below the ${money(paid)} you paid. Your stop floor is ${floor}%.` : ''].filter(Boolean).join(' ');
       const cash = Math.max(0, Math.round((adv.positionValue - rot.baseAmount) * 100) / 100);
       const buyShares = prices.base && prices.base > 0 ? Math.floor((adv.positionValue - cash) / prices.base) : 0;
-      const stopAdvice: RotationAdvice = { ...adv, action: 'ROTATE_TO_BASE', cashOut: cash, buy: buyShares ? { symbol: rot.base, shares: buyShares } : null, headline: `Exit ${rot.leveraged} → ${rot.base}: stop` };
-      return done('ROTATE_NOW', stopAdvice.headline, [...stopReasons, `Sell all of ${rot.leveraged} and buy ${rot.base}${cash > 0 ? `, keeping ${money(cash)} as cash` : ''}.`], stopAdvice, true);
+      const label = trendHit && floorHit ? 'trend stop and floor' : trendHit ? 'trend stop' : 'stop floor';
+      const stopAdvice: RotationAdvice = { ...adv, action: 'ROTATE_TO_BASE', cashOut: cash, buy: buyShares ? { symbol: rot.base, shares: buyShares } : null, headline: `Exit ${rot.leveraged} → ${rot.base}: ${label}` };
+      const loss = paid - adv.positionValue;
+      const lossLine = loss > 0 ? `This sells at a loss of ${money(loss)} (${Math.round((loss / paid) * 100)}% under what you paid). If ${rot.leveraged} recovers, you would not be in it. See hold vs rotate below.` : '';
+      const trade = `Sell ${rot.shares.toLocaleString('en-US')} ${rot.leveraged} (about ${money(adv.positionValue)}) and buy about ${buyShares.toLocaleString('en-US')} ${rot.base}${cash > 0 ? `, keeping ${money(cash)} as cash` : ''}.`;
+      return done('ROTATE_NOW', stopAdvice.headline, [why, lossLine, trade].filter(Boolean), stopAdvice, true);
     }
+    const pendingNote = trendPending ? [trendPending] : [];
     if (adv.action === 'ROTATE_TO_BASE') return done('ROTATE_NOW', adv.headline, [...adv.lines, ...note]);
     const target = Math.max(rot.baseAmount, paid * (1 + effective.rallyPct / 100));
-    return done(adv.positionValue >= target * 0.85 ? 'GETTING_CLOSE' : 'HOLD', adv.headline, [...adv.lines, ...note]);
+    const close = adv.positionValue >= target * 0.85 || trendPending !== '';
+    return done(close ? 'GETTING_CLOSE' : 'HOLD', adv.headline, [...pendingNote, ...adv.lines, ...note]);
   }
 
   // 1x leg

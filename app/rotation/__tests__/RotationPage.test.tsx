@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('@/components/nav/AppHeader', () => ({ AppHeader: () => <div /> }));
 vi.mock('@/lib/auth/tastytradeToken', () => ({ getAccessToken: async () => 'tok' }));
-vi.mock('@/lib/wheel/chainSearch', () => ({ getWheelQuote: async (s: string) => ({ SOXL: 26, SOXX: 220, NVDA: 130, NVDL: 20 } as Record<string, number>)[s] ?? null }));
+vi.mock('@/lib/wheel/chainSearch', () => ({ getWheelQuote: async (s: string) => ({ SOXL: 26, SOXX: 220, NVDA: 130, NVDL: 20, TQQQ: 50, QQQ: 640 } as Record<string, number>)[s] ?? null }));
 const positions = [
   { 'instrument-type': 'Equity', symbol: 'SOXL', 'underlying-symbol': 'SOXL', quantity: 5000, 'quantity-direction': 'Long', 'average-open-price': 20 },
   { 'instrument-type': 'Equity', symbol: 'NVDA', 'underlying-symbol': 'NVDA', quantity: 100, 'quantity-direction': 'Long', 'average-open-price': 150 },
@@ -14,6 +14,7 @@ const positions = [
 vi.mock('@/lib/scans/tastytrade-client', () => ({ getBrokerPositionsRaw: async () => positions }));
 
 import RotationPage from '../page';
+import { createRotation } from '@/lib/rotation/rotationEngine';
 
 let saved: any = null;
 beforeEach(() => {
@@ -61,5 +62,26 @@ describe('ROTATION-0002 page', () => {
     await userEvent.clear(stop); await userEvent.type(stop, '30');
     await userEvent.click(screen.getByRole('button', { name: 'Save rules' }));
     await waitFor(() => expect(saved.rotations[0].stopFloorPct).toBe(30));
+  });
+
+  it('0004c: a floor stop on a losing position shows hold vs rotate and needs an explicit OK before it records', async () => {
+    const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { saved = JSON.parse(String(init.body)); return { ok: true, json: async () => ({ ok: true }) }; }
+      return { ok: true, json: async () => ({ rotations: [rot] }) };
+    }));
+    render(<RotationPage />);
+    expect(await screen.findByText('Exit TQQQ → QQQ: stop floor')).toBeInTheDocument();
+    const panel = await screen.findByTestId('rotation-scenarios');
+    expect(panel).toHaveTextContent('Hard line');
+    expect(panel).toHaveTextContent('Estimates');
+    expect(screen.getByTestId('rotation-headline').closest('section')).toHaveTextContent('keep $10,000 in (all you hold)');
+    await userEvent.click(screen.getByRole('button', { name: 'I rotated: record it' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    await userEvent.click(screen.getByLabelText('I understand this sells at a loss'));
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() => expect(saved.rotations[0].leg).toBe('base'));
   });
 });

@@ -45,11 +45,18 @@ export interface Rotation {
   stopFloorPct?: number;
   maxRelevers?: number;
   trendStop?: boolean;
+  /** ROTATION-0004c: the trend stop needs the 1x to close this % under its 200-day average, for this many closes in a row. */
+  stopBufferPct?: number;
+  confirmCloses?: number;
 }
 
 export const ROTATION_DEFAULTS = { baseAmount: 100_000, rallyPct: 30, dipPct: 10 } as const;
 /** Stop floor: exit the leveraged fund when it is this % below what you paid. Re-lever cap: per cash-out cycle. Trend stop: exit when the 1x closes below its 200-day average. */
-export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true } as const;
+export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true, stopBufferPct: 2, confirmCloses: 2 } as const;
+
+const nyDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+/** YYYY-MM-DD on the New York (market) calendar, so a rotation made after 5pm Mountain is not dated tomorrow. */
+export const nyDateOf = (ms: number): string => nyDay.format(new Date(ms));
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pct = (n: number) => `${Math.abs(Math.round(n * 10) / 10)}%`;
@@ -156,7 +163,7 @@ const newId = (prefix: string, now: Date, salt: string) => `${prefix}-${now.getT
 export function createRotation(input: NewRotationInput): Rotation {
   const now = input.now ?? new Date();
   const symbol = input.leg === 'leveraged' ? input.leveraged : input.base;
-  const date = input.date ?? now.toISOString().slice(0, 10);
+  const date = input.date ?? nyDateOf(now.getTime());
   return {
     id: newId('rot', now, input.base.toLowerCase()),
     base: input.base.trim().toUpperCase(), leveraged: input.leveraged.trim().toUpperCase(),
@@ -181,7 +188,7 @@ export function applyRotation(rot: Rotation, done: LoggedRotation): Rotation {
   const boughtValue = done.boughtShares * done.boughtPrice;
   const entry: RotationLedgerEntry = {
     id: newId('led', now, String(rot.ledger.length)),
-    date: done.date ?? now.toISOString().slice(0, 10),
+    date: done.date ?? nyDateOf(now.getTime()),
     kind: toBase ? 'to-base' : 'to-leveraged',
     sold: { symbol: soldSymbol, shares: rot.shares, price: done.soldPrice },
     bought: { symbol: boughtSymbol, shares: done.boughtShares, price: done.boughtPrice },
@@ -197,12 +204,18 @@ export function applyRotation(rot: Rotation, done: LoggedRotation): Rotation {
   };
 }
 
-export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean }
+export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean; stopBufferPct?: number; confirmCloses?: number }
 
 /** Changes the rules of a tracked rotation. Returns null when any number is not usable. */
 export function updateRotationRules(rot: Rotation, p: RotationRulesPatch): Rotation | null {
   const ok = p.baseAmount > 0 && p.rallyPct > 0 && p.dipPct > 0 && p.stopFloorPct > 0 && p.stopFloorPct < 100 && Number.isInteger(p.maxRelevers) && p.maxRelevers >= 1 && p.maxRelevers <= 10;
-  return ok ? { ...rot, baseAmount: p.baseAmount, rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop } : null;
+  const bufferOk = p.stopBufferPct == null || (p.stopBufferPct >= 0 && p.stopBufferPct < 20);
+  const confirmOk = p.confirmCloses == null || (Number.isInteger(p.confirmCloses) && p.confirmCloses >= 1 && p.confirmCloses <= 5);
+  if (!ok || !bufferOk || !confirmOk) return null;
+  return {
+    ...rot, baseAmount: p.baseAmount, rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop,
+    ...(p.stopBufferPct != null ? { stopBufferPct: p.stopBufferPct } : {}), ...(p.confirmCloses != null ? { confirmCloses: p.confirmCloses } : {}),
+  };
 }
 
 /** Re-leverages since the last cash-out (or the start): the count the cap applies to. */
@@ -250,6 +263,8 @@ export function sanitizeRotations(input: unknown): Rotation[] {
       ...(num(r.stopFloorPct) != null && (r.stopFloorPct as number) > 0 && (r.stopFloorPct as number) < 100 ? { stopFloorPct: r.stopFloorPct as number } : {}),
       ...(Number.isInteger(r.maxRelevers) && (r.maxRelevers as number) >= 1 && (r.maxRelevers as number) <= 10 ? { maxRelevers: r.maxRelevers as number } : {}),
       ...(typeof r.trendStop === 'boolean' ? { trendStop: r.trendStop } : {}),
+      ...(num(r.stopBufferPct) != null && (r.stopBufferPct as number) >= 0 && (r.stopBufferPct as number) < 20 ? { stopBufferPct: r.stopBufferPct as number } : {}),
+      ...(Number.isInteger(r.confirmCloses) && (r.confirmCloses as number) >= 1 && (r.confirmCloses as number) <= 5 ? { confirmCloses: r.confirmCloses as number } : {}),
     });
   }
   return out;

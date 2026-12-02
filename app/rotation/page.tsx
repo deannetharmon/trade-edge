@@ -15,6 +15,7 @@ import { leveragedProduct, relatedLeveragedProducts } from '@/lib/leveragedProdu
 import { fetchRotationBars } from '@/lib/rotation/rotationBars';
 import { buildRotationContext, type Bar, type RotationContext } from '@/lib/rotation/rotationSignals';
 import { evaluateRotationVerdict, type RotationVerdictKind } from '@/lib/rotation/rotationVerdict';
+import type { HoldVsRotate } from '@/lib/rotation/rotationScenarios';
 import {
   applyRotation, createRotation, currentSymbol, ROTATION_DEFAULTS, ROTATION_GUARDRAIL_DEFAULTS, totalCashOut, updateRotationRules,
   type Rotation, type RotationLeg,
@@ -111,17 +112,36 @@ function ContextStrip({ rot, ctx }: { rot: Rotation; ctx: RotationContext | null
   );
 }
 
+/** ROTATION-0004c: what each choice costs, so the decision is yours with the numbers in front of you. Estimates, ignoring decay on the way. */
+function HoldVsRotatePanel({ rot, sc }: { rot: Rotation; sc: HoldVsRotate }) {
+  const sign = (n: number) => `${n > 0 ? '+' : ''}${n}%`;
+  return (
+    <div className="mt-3 rounded border border-white/10 bg-black/20 p-3 text-xs text-white/70" data-testid="rotation-scenarios">
+      <div className="font-semibold text-white/90">Hold {rot.leveraged} or rotate to {rot.base}? What each costs you</div>
+      <p className="mt-1">{sc.lossPct > 0 ? `You are down ${sc.lossPct}% (${money(sc.paid - sc.value)}) on ${rot.leveraged}.` : `You are ahead on ${rot.leveraged}.`} To get back to the {money(sc.paid)} you paid, {rot.base} has to rise about <b>{sc.needBasePctHold}%</b> if you hold {rot.leveraged}, but about <b>{sc.needBasePctRotate}%</b> if you rotate. Rotating makes the recovery roughly {sc.multiple}× slower.</p>
+      <table className="mt-2 w-full text-left">
+        <thead className="text-white/40"><tr><th className="py-0.5">If {rot.base} moves</th><th className="text-right">Hold {rot.leveraged}</th><th className="text-right">Rotate to {rot.base}</th></tr></thead>
+        <tbody>{sc.rows.map(r => <tr key={r.movePct} className="border-t border-white/5"><td className="py-0.5">{sign(r.movePct)}</td><td className="text-right">{money(r.holdValue)}</td><td className="text-right">{money(r.rotateValue)}</td></tr>)}</tbody>
+      </table>
+      <p className="mt-2">Hard line: if {rot.leveraged} closes below <b>${sc.floorPrice.toFixed(2)}</b> (about {sc.floorDistancePct}% from today), your stop floor says exit.</p>
+      {sc.half.sellShares > 0 && <p className="mt-1">Middle option: sell {sc.half.sellShares.toLocaleString('en-US')} {rot.leveraged}, buy about {sc.half.buyShares.toLocaleString('en-US')} {rot.base}, keep {sc.half.keepShares.toLocaleString('en-US')} {rot.leveraged}. Less risk, and some recovery upside kept.</p>}
+      <p className="mt-1 text-white/40">Estimates: they treat {rot.leveraged} as exactly {sc.multiple}× {rot.base} and ignore decay along the way, so real recovery takes a little more. No one can tell you whether this is the low.</p>
+    </div>
+  );
+}
+
 function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation) => void }) {
   const [v, setV] = useState({
     baseAmount: String(rot.baseAmount), rallyPct: String(rot.rallyPct), dipPct: String(rot.dipPct),
     stopFloorPct: String(rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct), maxRelevers: String(rot.maxRelevers ?? ROTATION_GUARDRAIL_DEFAULTS.maxRelevers),
     trendStop: rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop,
+    stopBufferPct: String(rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct), confirmCloses: String(rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses),
   });
   const [err, setErr] = useState('');
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV(prev => ({ ...prev, [k]: k === 'trendStop' ? e.target.checked : e.target.value }));
   const save = () => {
-    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop });
-    if (!next) { setErr('Every number must be above zero. The stop floor must be under 100 and re-levers a whole number from 1 to 10.'); return; }
+    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop, stopBufferPct: Number(v.stopBufferPct), confirmCloses: Number(v.confirmCloses) });
+    if (!next) { setErr('Every number must be above zero. The stop floor must be under 100 and re-levers a whole number from 1 to 10, and the stop needs 1 to 5 closes and a buffer under 20%.'); return; }
     setErr(''); onChange(next);
   };
   return (
@@ -133,6 +153,8 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
         <label className="flex flex-col gap-1">Dip rule %<input aria-label="Dip percent" className={`${input} w-16`} value={v.dipPct} onChange={set('dipPct')} /></label>
         <label className="flex flex-col gap-1">Stop floor %<input aria-label="Stop floor percent" className={`${input} w-16`} value={v.stopFloorPct} onChange={set('stopFloorPct')} /></label>
         <label className="flex flex-col gap-1">Max re-levers per cycle<input aria-label="Max re-levers" className={`${input} w-16`} value={v.maxRelevers} onChange={set('maxRelevers')} /></label>
+        <label className="flex flex-col gap-1">Stop buffer %<input aria-label="Stop buffer percent" className={`${input} w-16`} value={v.stopBufferPct} onChange={set('stopBufferPct')} /></label>
+        <label className="flex flex-col gap-1">Closes in a row<input aria-label="Closes in a row" className={`${input} w-16`} value={v.confirmCloses} onChange={set('confirmCloses')} /></label>
         <label className="flex items-center gap-1"><input type="checkbox" aria-label="Trend stop" checked={v.trendStop} onChange={set('trendStop')} /> Exit when {rot.base} closes below its 200-day average</label>
         <button onClick={save} className="rounded border border-white/20 px-2 py-1 text-white/80 hover:text-white">Save rules</button>
       </div>
@@ -151,7 +173,10 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
   const toBase = rot.leg === 'leveraged';
   const heldPrice = toBase ? prices.leveraged : prices.base;
   const newPrice = toBase ? prices.base : prices.leveraged;
-  const tone = VERDICT_TONE[verdict.kind].border;
+  const lossStop = verdict.kind === 'ROTATE_NOW' && verdict.realizedLoss > 0;
+  const toneSet = lossStop ? { border: 'border-amber-500/60', chip: 'bg-amber-500 text-black' } : VERDICT_TONE[verdict.kind];
+  const tone = toneSet.border;
+  const [okLoss, setOkLoss] = useState(false);
 
   const openLog = () => {
     setSold(heldPrice ? String(heldPrice) : ''); setBought(newPrice ? String(newPrice) : '');
@@ -166,6 +191,7 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
   const save = () => {
     const s = Number(sold), b = Number(bought), n = Number(boughtShares);
     if (!(s > 0) || !(b > 0) || !(n > 0)) return;
+    if (verdict.lossLock && !okLoss) return;
     onChange(applyRotation(rot, { soldPrice: s, boughtPrice: b, boughtShares: n }));
     setLogging(false);
   };
@@ -174,8 +200,8 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
     <section className={`rounded-xl border ${tone} bg-white/5 p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="text-xs text-white/50">{rot.leveraged} ↔ {rot.base} · keep {money(rot.baseAmount)} in · rally {rot.rallyPct}% · dip {rot.dipPct}%</div>
-          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${VERDICT_TONE[verdict.kind].chip}`} data-testid="rotation-verdict">{VERDICT_LABEL[verdict.kind]}</span>
+          <div className="text-xs text-white/50">{rot.leveraged} ↔ {rot.base} · keep {money(verdict.effectiveBase)} in{verdict.effectiveBase < rot.baseAmount ? ' (all you hold)' : ''} · rally {rot.rallyPct}% · dip {rot.dipPct}%</div>
+          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${toneSet.chip}`} data-testid="rotation-verdict">{VERDICT_LABEL[verdict.kind]}</span>
           <h3 className="mt-1 text-base font-bold text-white" data-testid="rotation-headline">{verdict.headline}</h3>
         </div>
         <div className="text-right text-xs text-white/60">
@@ -186,6 +212,7 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
       </div>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
       <ContextStrip rot={rot} ctx={ctx} />
+      {verdict.scenario && <HoldVsRotatePanel rot={rot} sc={verdict.scenario} />}
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
           {sync.message}{sync.status === 'rotated' && <> <button onClick={openLogFromAccount} className="ml-1 underline">Record it from my account</button></>}
@@ -201,7 +228,8 @@ function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rot
           <label className="flex flex-col gap-1">Sold {currentSymbol(rot)} at<input className={`${input} w-24`} value={sold} onChange={e => setSold(e.target.value)} aria-label="Sold price" /></label>
           <label className="flex flex-col gap-1">Bought {toBase ? rot.base : rot.leveraged} at<input className={`${input} w-24`} value={bought} onChange={e => setBought(e.target.value)} aria-label="Bought price" /></label>
           <label className="flex flex-col gap-1">Shares bought<input className={`${input} w-24`} value={boughtShares} onChange={e => setBoughtShares(e.target.value)} aria-label="Shares bought" /></label>
-          <button onClick={save} className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500">Save</button>
+          {verdict.lossLock && <label className="flex items-center gap-1 text-amber-200"><input type="checkbox" aria-label="I understand this sells at a loss" checked={okLoss} onChange={e => setOkLoss(e.target.checked)} /> I understand this sells at a {money(verdict.realizedLoss)} loss</label>}
+          <button onClick={save} disabled={verdict.lossLock && !okLoss} className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Save</button>
           <button onClick={() => setLogging(false)} className="text-white/50 hover:text-white">Cancel</button>
         </div>
       )}

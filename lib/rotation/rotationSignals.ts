@@ -7,7 +7,9 @@
 import { completedDailyCloses } from '@/lib/indicators/completedBars';
 import { rsiSeries } from '@/lib/indicators/rsi';
 import { leveragedProduct } from '@/lib/leveragedProductMap';
-import { currentSymbol, type Rotation } from './rotationEngine';
+import { currentSymbol, nyDateOf, ROTATION_GUARDRAIL_DEFAULTS, type Rotation } from './rotationEngine';
+
+export { nyDateOf };
 
 export interface Bar { t: number; c: number }
 
@@ -15,10 +17,6 @@ export const SMA_DAYS = 200;
 /** Reference annual volatility of a 1x fund the 30%/10% defaults are set for. Triggers widen above it and narrow below it. */
 export const REFERENCE_BASE_VOL_PCT = 35;
 const TRADING_DAYS = 252;
-
-const nyDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
-/** YYYY-MM-DD on the New York calendar. */
-export const nyDateOf = (ms: number): string => nyDay.format(new Date(ms));
 
 export function sma(closes: readonly number[], n: number): number | null {
   if (closes.length < n) return null;
@@ -73,6 +71,8 @@ export interface RotationContext {
   baseClose: number | null;
   baseSma200: number | null;
   baseAboveSma200: boolean | null;
+  /** ROTATION-0004c: how many of the latest closes in a row sit at least the stop buffer % under that day's 200-day average (0 to 5). Null when unknown. */
+  baseBelowSmaStreak?: number | null;
   baseRsi: { daily: number | null; weekly: number | null; monthly: number | null };
   baseVolPct: number | null;
   levVolPct: number | null;
@@ -86,8 +86,21 @@ const closeOnOrAfter = (bars: readonly Bar[], isoDate: string): number | null =>
   return null;
 };
 
+/** Latest closes in a row (up to 5) that are at least bufferPct under that day's own 200-day average. Null when there is not enough history. */
+export function belowStreak(closes: readonly number[], bufferPct: number): number | null {
+  if (closes.length < SMA_DAYS) return null;
+  let n = 0;
+  for (let back = 0; back < 5 && closes.length - back >= SMA_DAYS; back += 1) {
+    const upto = closes.slice(0, closes.length - back);
+    const avg = sma(upto, SMA_DAYS);
+    if (avg == null || !(upto[upto.length - 1] < avg * (1 - bufferPct / 100))) break;
+    n += 1;
+  }
+  return n;
+}
+
 export function buildRotationContext(rot: Rotation, baseBars: readonly Bar[] | null, levBars: readonly Bar[] | null, now: Date = new Date()): RotationContext {
-  const empty: RotationContext = { asOf: null, baseClose: null, baseSma200: null, baseAboveSma200: null, baseRsi: { daily: null, weekly: null, monthly: null }, baseVolPct: null, levVolPct: null, decay: null, expectedDragPctPerYear: null };
+  const empty: RotationContext = { asOf: null, baseClose: null, baseSma200: null, baseAboveSma200: null, baseBelowSmaStreak: null, baseRsi: { daily: null, weekly: null, monthly: null }, baseVolPct: null, levVolPct: null, decay: null, expectedDragPctPerYear: null };
   const baseCloses = baseBars ? completedDailyCloses(baseBars, now) : null;
   if (!baseBars || !baseCloses || baseCloses.length === 0) return empty;
   const done = baseBars.slice(0, baseCloses.length);
@@ -114,6 +127,7 @@ export function buildRotationContext(rot: Rotation, baseBars: readonly Bar[] | n
   return {
     asOf: nyDateOf(done[done.length - 1].t * 1000), baseClose, baseSma200,
     baseAboveSma200: baseSma200 == null ? null : baseClose >= baseSma200,
+    baseBelowSmaStreak: belowStreak(baseCloses, rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct),
     baseRsi: { daily: lastRsi(baseCloses), weekly: lastRsi(periodCloses(done, weekKey, now)), monthly: lastRsi(periodCloses(done, monthKey, now)) },
     baseVolPct, levVolPct, decay,
     expectedDragPctPerYear: baseVolPct != null ? expectedDragPctPerYear(multiple, baseVolPct) : null,
