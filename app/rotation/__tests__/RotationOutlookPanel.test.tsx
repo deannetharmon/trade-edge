@@ -73,4 +73,11 @@ describe('ROTATION-0006 outlook section', () => {
     const none = render(<RotationOutlookSection rot={rot} prices={{ base: 667, leveraged: null }} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
     expect(none.container).toBeEmptyDOMElement();
   });
+
+  it('ROTATION-0018: the hold column says it ignores the floor, and a note explains why the top table can differ', async () => {
+    render(<RotationOutlookSection rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
+    await userEvent.click(screen.getByRole('button', { name: /Show the odds for QQQ/ }));
+    expect(await screen.findByRole('columnheader', { name: 'Hold TQQQ (no floor)' })).toBeInTheDocument();
+    expect(screen.getByTestId('rotation-outlook-nofloor')).toHaveTextContent('does not count your stop floor');
+  });
 });

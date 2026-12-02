@@ -59,6 +59,10 @@ describe('ROTATION-0016 plain summary', () => {
     expect(lines[0]).toContain('Paused: 100 of these shares are covered by short calls');
     expect(text()).not.toContain('Paused:');
   });
+  it('ROTATION-0018: the recovery line rounds to one decimal and does not point at "above"', () => {
+    expect(text({ needBasePctHold: 17.5123, needBasePctRotate: 52.5234 })).toContain('about 17.5% if you hold NVDL, but about 52.5% if you sell to NVDA');
+    expect(text()).not.toContain('rule above');
+  });
   it('always ends on math and history, not a forecast', () => {
     expect(text({ odds: null, risk: null, history: null, hasHalf: false })).toMatch(/math and history, not a forecast/);
   });

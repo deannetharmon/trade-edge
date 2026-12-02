@@ -35,6 +35,7 @@ export interface PlainInput {
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+const r1 = (n: number) => Math.round(n * 10) / 10;
 const pct = (p: number) => (p < 0.005 ? 'under 1%' : `${Math.round(p * 100)}%`);
 
 export function plainSummary(i: PlainInput): string[] {
@@ -46,9 +47,9 @@ export function plainSummary(i: PlainInput): string[] {
   else if (i.stopKind === 'trend') out.push(`${trend[0].toUpperCase()}${trend.slice(1)}. Your trend rule says leave ${i.leveraged}, because a ${i.multiple}× fund does worst in a downtrend.`);
   else if (i.stopKind === 'floor') out.push(`${limit[0].toUpperCase()}${limit.slice(1)}, so your rules say sell.`);
   else out.push(`Neither of your sell rules has fired, so your rules do not say sell. The choices below show what each would mean for you.`);
-  if ((i.stopKind === 'floor' || i.stopKind === 'both') && !i.floorIn && i.down) out.push(`Your loss limit is measured from what you paid, so a position that was already down when you started tracking it triggers right away. On its own, that does not mean something just broke${i.stopKind === 'both' ? '; the trend rule above is the live signal' : ''}.`);
+  if ((i.stopKind === 'floor' || i.stopKind === 'both') && !i.floorIn && i.down) out.push(`Your loss limit is measured from what you paid, so a position that was already down when you started tracking it triggers right away. On its own, that does not mean something just broke${i.stopKind === 'both' ? '; the trend rule is the live signal' : ''}.`);
   if (i.floorIn && i.floorDistancePct > 0) out.push(`Your loss limit is $${i.floorPrice.toFixed(2)} for ${i.leveraged}, ${i.floorDistancePct}% under today's price. If it keeps falling to there, the floor sells it too.`);
-  if (i.down && i.needBasePctHold > 0) out.push(`To get back to your ${money(i.paid)}, ${i.base} has to rise about ${i.needBasePctHold}% if you hold ${i.leveraged}, but about ${i.needBasePctRotate}% if you sell to ${i.base}. Selling makes the recovery roughly ${i.multiple}× slower.`);
+  if (i.down && i.needBasePctHold > 0) out.push(`To get back to your ${money(i.paid)}, ${i.base} has to rise about ${r1(i.needBasePctHold)}% if you hold ${i.leveraged}, but about ${r1(i.needBasePctRotate)}% if you sell to ${i.base}. Selling makes the recovery roughly ${i.multiple}× slower.`);
 
   if (i.odds) {
     const o = i.odds;

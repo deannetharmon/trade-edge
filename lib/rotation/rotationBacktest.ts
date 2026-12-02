@@ -194,7 +194,13 @@ export function backtestRead(bt: Pick<Backtest, 'leveraged' | 'base' | 'runs' | 
   const app = bt.stats['TradeEdge rule']; const hold = bt.stats[`Hold ${bt.leveraged}`]; const holdBase = bt.stats[`Hold ${bt.base}`];
   const appRun = bt.runs.find(r => r.name === 'TradeEdge rule');
   if (app && hold) out.push(`Your rules turned $10,000 into ${money(app.finalValue)} with a worst drop of ${Math.round(app.maxDrawdownPct)}%. Never selling ${bt.leveraged} gave ${money(hold.finalValue)} with a worst drop of ${Math.round(hold.maxDrawdownPct)}%.`);
-  if (app && hold && holdBase) out.push(`Plain ${bt.base} gave ${money(holdBase.finalValue)} with a worst drop of ${Math.round(holdBase.maxDrawdownPct)}%. ${app.finalValue < hold.finalValue ? `Your rules ended with less than never selling, so what they bought you here was a smaller worst drop, not more money.` : `Your rules ended with more than never selling and with a smaller worst drop.`}`);
+  if (app && hold && holdBase) {
+    const less: string[] = [];
+    if (app.finalValue < hold.finalValue) less.push(`never selling ${bt.leveraged}`);
+    if (app.finalValue < holdBase.finalValue) less.push(`just owning ${bt.base}`);
+    const smallerDrop = app.maxDrawdownPct > hold.maxDrawdownPct && app.maxDrawdownPct > holdBase.maxDrawdownPct;
+    out.push(`Just owning ${bt.base} gave ${money(holdBase.finalValue)} with a worst drop of ${Math.round(holdBase.maxDrawdownPct)}%. ${less.length ? `Your rules ended with less money than ${less.join(' and ')}${smallerDrop ? `, so what they bought you here was a smaller worst drop, not more money` : ''}.` : `Your rules ended with more money than never selling and than just owning ${bt.base}${smallerDrop ? `, with a smaller worst drop` : ''}.`}`);
+  }
   if (appRun) {
     const outPct = Math.round((1 - appRun.daysInLeveraged / appRun.totalDays) * 100);
     out.push(appRun.reentries === 0 && appRun.trades.length > 0

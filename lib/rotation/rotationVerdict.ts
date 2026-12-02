@@ -110,7 +110,7 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
       const label = stopKind === 'both' ? `${rot.base}'s trend broke and ${rot.leveraged} is past your loss limit` : stopKind === 'trend' ? `${rot.base}'s trend broke` : `${rot.leveraged} is past your loss limit`;
       const stopAdvice: RotationAdvice = { ...adv, action: 'ROTATE_TO_BASE', cashOut: cash, buy: buyShares ? { symbol: rot.base, shares: buyShares } : null, headline: `Sell ${rot.leveraged}, buy ${rot.base}: ${label}` };
       const loss = paid - adv.positionValue;
-      const lossLine = loss > 0 ? `This sells at a loss of ${money(loss)} (${Math.round((loss / paid) * 100)}% under what you paid). If ${rot.leveraged} recovers, you would not be in it. See hold vs rotate below.` : '';
+      const lossLine = loss > 0 ? `This sells at a loss of ${money(loss)} (${Math.round((loss / paid) * 100)}% under what you paid). If ${rot.leveraged} recovers, you would not be in it. The choices above show what each one costs you.` : '';
       const trade = `Sell ${rot.shares.toLocaleString('en-US')} ${rot.leveraged} (about ${money(adv.positionValue)}) and buy about ${buyShares.toLocaleString('en-US')} ${rot.base}${cash > 0 ? `, keeping ${money(cash)} as cash` : ''}.`;
       return done('ROTATE_NOW', stopAdvice.headline, [why, lossLine, trade].filter(Boolean), stopAdvice, true, stopKind);
     }

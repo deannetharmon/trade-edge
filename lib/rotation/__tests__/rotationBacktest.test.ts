@@ -148,6 +148,15 @@ describe('runBacktest', () => {
     const lines = backtestRead({ ...bt, grid: [{ bufferPct: 0, confirmCloses: 1, rotations: 1, stats: { ...bt.stats['TradeEdge rule'], finalValue: 5000 } }, { bufferPct: 3, confirmCloses: 3, rotations: 1, stats: { ...bt.stats['TradeEdge rule'], finalValue: 20000 } }] });
     expect(lines.join(' ')).toContain('Do not trust any single number');
   });
+  it('ROTATION-0018: the read compares your rules with never selling AND with just owning the 1x fund', () => {
+    const st = (finalValue: number, maxDrawdownPct: number) => ({ finalValue, totalReturnPct: 0, cagrPct: 0, maxDrawdownPct });
+    const mk = (app: number, hold: number, base: number, ddApp = -22) => backtestRead({ ...bt, stats: { ...bt.stats, 'TradeEdge rule': st(app, ddApp), 'Hold TQQQ': st(hold, -82), 'Hold QQQ': st(base, -36) } }).join(' ');
+    const both = mk(40000, 109000, 45000);
+    expect(both).toContain('less money than never selling TQQQ and just owning QQQ, so what they bought you here was a smaller worst drop, not more money');
+    expect(mk(50000, 109000, 45000)).toContain('less money than never selling TQQQ, so what they bought');
+    expect(mk(50000, 109000, 45000)).not.toContain('just owning QQQ, so');
+    expect(mk(120000, 109000, 45000)).toContain('more money than never selling and than just owning QQQ');
+  });
   it('is null when there is too little history for a 200-day average', () => {
     expect(runBacktest('QQQ', 'TQQQ', { dates: P.dates.slice(0, 150), base: P.base.slice(0, 150), lev: P.lev.slice(0, 150) })).toBeNull();
   });

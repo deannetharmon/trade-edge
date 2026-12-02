@@ -46,7 +46,7 @@ function OutlookBody({ o }: { o: Outlook }) {
         <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-white/90">Hold {o.leveraged} or rotate to {o.base}, after</span>
           {HORIZON_DAYS.map((d, i) => <button key={d} onClick={() => setHi(i)} className={`rounded border px-2 py-0.5 ${i === hi ? 'border-emerald-500 text-white' : 'border-white/20 text-white/60'}`}>{HORIZON_LABEL[d]}</button>)}</div>
         <table className="mt-1 w-full text-left" data-testid="rotation-outlook-compare">
-          <thead className="text-white/40"><tr><th className="py-0.5 font-normal">{HORIZON_LABEL[days]} from now</th><th className={th}>Hold {o.leveraged}</th><th className={th}>Rotate to {o.base}</th></tr></thead>
+          <thead className="text-white/40"><tr><th className="py-0.5 font-normal">{HORIZON_LABEL[days]} from now</th><th className={th}>Hold {o.leveraged} (no floor)</th><th className={th}>Rotate to {o.base}</th></tr></thead>
           <tbody>
             {o.paid > o.value && <tr className="border-t border-white/5"><td className="py-0.5">Back at your {money(o.paid)} cost</td><td className="text-right">{pct(row.holdBackAtCost)}</td><td className="text-right">{pct(row.rotateBackAtCost)}</td></tr>}
             <tr className="border-t border-white/5"><td className="py-0.5">Worth less than today ({money(o.value)})</td><td className="text-right">{pct(1 - row.holdAbove)}</td><td className="text-right">{pct(1 - row.rotateAbove)}</td></tr>
@@ -55,6 +55,7 @@ function OutlookBody({ o }: { o: Outlook }) {
             <tr className="border-t border-white/5"><td className="py-0.5">Average outcome (pulled up by the big wins)</td><td className="text-right">{money(row.holdMean)}</td><td className="text-right">{money(row.rotateMean)}</td></tr>
           </tbody>
         </table>
+        <p className="mt-1 text-white/50" data-testid="rotation-outlook-nofloor">This comparison does not count your stop floor. The table at the top of the card does, which is why the chance of holding can look lower there.</p>
         <p className="mt-1 text-white/50">The 3x fund has the bigger swings both ways: more chance of getting back to cost and more chance of a deep loss. Its typical outcome sits below its average because of decay.</p>
       </div>
 
