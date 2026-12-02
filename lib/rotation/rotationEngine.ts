@@ -14,7 +14,7 @@ export type RotationAction = 'HOLD' | 'ROTATE_TO_BASE' | 'ROTATE_TO_LEVERAGED';
 export interface RotationLedgerEntry {
   id: string;
   date: string; // ISO date the rotation was done
-  kind: 'open' | 'to-base' | 'to-leveraged';
+  kind: 'open' | 'to-base' | 'to-leveraged' | 'trim';
   sold: { symbol: string; shares: number; price: number } | null;
   bought: { symbol: string; shares: number; price: number };
   /** Cash taken out: what the sale brought in minus what was put back into the new position. 0 on open. */
@@ -206,6 +206,36 @@ export function applyRotation(rot: Rotation, done: LoggedRotation): Rotation {
   };
 }
 
+export interface LoggedTrim { date?: string; sellShares: number; soldPrice: number; boughtShares: number; boughtPrice: number; now?: Date }
+
+/**
+ * ROTATION-0005b: selling PART of the leveraged position into the 1x fund. A rotation tracks one fund at a time, so the position becomes two:
+ * the original keeps the shares not sold (same entry price, its base amount scaled to match), and a new rotation tracks the 1x shares just
+ * bought, carrying the same rules, so each half then follows the rules on its own (the 1x half can come back on the trend or on a dip).
+ * Null unless a leveraged position is being split into two non-empty parts.
+ */
+export function splitRotationAfterTrim(rot: Rotation, done: LoggedTrim): { kept: Rotation; added: Rotation } | null {
+  if (rot.leg !== 'leveraged' || !(done.sellShares > 0) || !(done.sellShares < rot.shares) || !(done.boughtShares > 0) || !(done.soldPrice > 0) || !(done.boughtPrice > 0)) return null;
+  const now = done.now ?? new Date();
+  const date = done.date ?? nyDateOf(now.getTime());
+  const keptShares = rot.shares - done.sellShares;
+  const keptFraction = keptShares / rot.shares;
+  const soldValue = done.sellShares * done.soldPrice;
+  const boughtValue = done.boughtShares * done.boughtPrice;
+  const kept: Rotation = {
+    ...rot, shares: keptShares, baseAmount: r2(rot.baseAmount * keptFraction),
+    ledger: [...rot.ledger, { id: newId('led', now, String(rot.ledger.length)), date, kind: 'trim', sold: { symbol: rot.leveraged, shares: done.sellShares, price: done.soldPrice }, bought: { symbol: rot.base, shares: done.boughtShares, price: done.boughtPrice }, cashOut: r2(soldValue - boughtValue) }],
+  };
+  const fresh = createRotation({ base: rot.base, leveraged: rot.leveraged, leg: 'base', shares: done.boughtShares, entryPrice: done.boughtPrice, baseAmount: r2(rot.baseAmount * (1 - keptFraction)), rallyPct: rot.rallyPct, dipPct: rot.dipPct, date, now });
+  const added: Rotation = {
+    ...fresh, id: fresh.id === rot.id ? `${fresh.id}-b` : fresh.id, lastLeveragedExitPrice: done.soldPrice,
+    ...(rot.stopFloorPct != null ? { stopFloorPct: rot.stopFloorPct } : {}), ...(rot.maxRelevers != null ? { maxRelevers: rot.maxRelevers } : {}),
+    ...(rot.trendStop != null ? { trendStop: rot.trendStop } : {}), ...(rot.stopBufferPct != null ? { stopBufferPct: rot.stopBufferPct } : {}),
+    ...(rot.confirmCloses != null ? { confirmCloses: rot.confirmCloses } : {}), ...(rot.trendReentry != null ? { trendReentry: rot.trendReentry } : {}),
+  };
+  return { kept, added };
+}
+
 export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean; stopBufferPct?: number; confirmCloses?: number; trendReentry?: boolean }
 
 /** Changes the rules of a tracked rotation. Returns null when any number is not usable. */
@@ -254,7 +284,7 @@ export function sanitizeRotations(input: unknown): Rotation[] {
     for (const e of Array.isArray(r.ledger) ? r.ledger.slice(0, 500) : []) {
       const x = e as Record<string, any>;
       const b = x?.bought; const cash = num(x?.cashOut);
-      if (!x || typeof x.id !== 'string' || typeof x.date !== 'string' || !['open', 'to-base', 'to-leveraged'].includes(x.kind) || cash == null) continue;
+      if (!x || typeof x.id !== 'string' || typeof x.date !== 'string' || !['open', 'to-base', 'to-leveraged', 'trim'].includes(x.kind) || cash == null) continue;
       if (!b || !sym(b.symbol) || num(b.shares) == null || num(b.price) == null) continue;
       const s = x.sold && sym(x.sold.symbol) && num(x.sold.shares) != null && num(x.sold.price) != null ? { symbol: sym(x.sold.symbol)!, shares: x.sold.shares as number, price: x.sold.price as number } : null;
       ledger.push({ id: x.id, date: x.date, kind: x.kind, sold: s, bought: { symbol: sym(b.symbol)!, shares: b.shares, price: b.price }, cashOut: cash });

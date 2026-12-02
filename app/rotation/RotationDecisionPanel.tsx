@@ -21,9 +21,11 @@ const DAYS = 126;
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const pctText = (p: number) => (p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
 
-export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now }: {
+export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchRotationBars, now = Date.now, onPreview }: {
   rot: Rotation; prices: { base: number | null; leveraged: number | null }; verdict: RotationVerdict;
   fetchBars?: (symbol: string, fetchImpl?: typeof fetch, years?: number) => Promise<Bar[] | null>; now?: () => number;
+  /** Preview buttons on the Sell all and Sell half rows. Nothing is sent by pressing one; the order flow shows the preview first. */
+  onPreview?: (mode: 'all' | 'half') => void;
 }) {
   const sc = verdict.scenario;
   const [outlook, setOutlook] = useState<Outlook | null>(null);
@@ -77,14 +79,15 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
         ? <p className="text-sm text-amber-200" data-testid="rotation-decision-loss">You are down {sc.lossPct}% ({money(sc.paid - sc.value)}) on {lev}. Selling it locks that loss in.</p>
         : <p className="text-sm text-white/80">You are ahead on {lev} ({money(sc.value - sc.paid)} over what you paid).</p>}
       <table className="mt-2 w-full text-left">
-        <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Your choice</th><th className="text-right font-normal">If {base} falls 10%</th><th className="text-right font-normal">If {base} rises 10%</th><th className="text-right font-normal">{down ? 'Back to cost' : 'Above today'} in 6 months*</th></tr></thead>
+        <thead className="text-white/40"><tr><th className="py-0.5 font-normal">Your choice</th><th className="text-right font-normal">If {base} falls 10%</th><th className="text-right font-normal">If {base} rises 10%</th><th className="text-right font-normal">{down ? 'Back to cost' : 'Above today'} in 6 months*</th><th /></tr></thead>
         <tbody>{rows.map(r => (
           <tr key={r.id} className="border-t border-white/5 align-top" data-testid={`rotation-choice-${r.id}`}>
             <td className="py-1 pr-2"><div className="font-semibold text-white/90">{r.title}</div><div className="text-white/50">{r.what}</div></td>
             <td className="text-right">{money(r.m)}</td><td className="text-right">{money(r.p)}</td><td className="text-right">{cell(r.chance)}</td>
+            <td className="pl-2 text-right">{onPreview && (r.id === 'sell-all' || r.id === 'sell-half') && <button type="button" className="rounded border border-white/20 px-2 py-0.5 text-white/80 hover:text-white" onClick={() => onPreview(r.id === 'sell-all' ? 'all' : 'half')} aria-label={`Preview ${r.title.toLowerCase()} orders`}>Preview</button>}</td>
           </tr>))}</tbody>
       </table>
-      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}Not a forecast. The app sends the &ldquo;sell all&rdquo; orders; for half, use your broker.</p>
+      <p className="mt-2 text-white/40">*If {base} goes nowhere on average, from a day-by-day simulation. {floorIn ? `Hold assumes your floor sells at the first close under it and the money moves into ${base}; a ${sc.multiple}× fund can gap past it. ` : ''}{outlook ? `Decay: about ${Math.round(expectedDragPctPerYear(sc.multiple, outlook.volPct) ?? 0)}% a year if ${base} goes nowhere; in the chances, not the dollar columns. ` : ''}Not a forecast. Preview shows the orders first; nothing is sent until you confirm each step.</p>
     </div>
   );
 }

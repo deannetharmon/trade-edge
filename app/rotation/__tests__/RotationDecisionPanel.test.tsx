@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { RotationDecisionPanel } from '../RotationDecisionPanel';
 import { createRotation } from '@/lib/rotation/rotationEngine';
 import { evaluateRotationVerdict } from '@/lib/rotation/rotationVerdict';
@@ -49,7 +50,7 @@ describe('ROTATION-0009 decision panel', () => {
     render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
     const note = screen.getByTestId('rotation-decision');
     expect(note).toHaveTextContent('Not a forecast');
-    expect(note).toHaveTextContent('for half, use your broker');
+    expect(note).toHaveTextContent('nothing is sent until you confirm each step');
   });
 
   it('shows a dash for the chance when the history cannot be loaded, and the rest still shows', async () => {
@@ -93,5 +94,15 @@ describe('ROTATION-0009 decision panel', () => {
     await waitFor(() => expect(within(hold).queryByText('…')).toBeNull());
     expect(hold).not.toHaveTextContent('The floor sells you');
     expect(screen.getByTestId('rotation-decision')).not.toHaveTextContent('assumes your floor sells');
+  });
+
+  it('shows a Preview button on Sell all and Sell half only, and pressing it asks for that preview without choosing for you', async () => {
+    const onPreview = vi.fn();
+    render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} onPreview={onPreview} />);
+    expect(within(screen.getByTestId('rotation-choice-hold')).queryByRole('button')).toBeNull();
+    await userEvent.click(within(screen.getByTestId('rotation-choice-sell-half')).getByRole('button', { name: /Preview/ }));
+    expect(onPreview).toHaveBeenLastCalledWith('half');
+    await userEvent.click(within(screen.getByTestId('rotation-choice-sell-all')).getByRole('button', { name: /Preview/ }));
+    expect(onPreview).toHaveBeenLastCalledWith('all');
   });
 });

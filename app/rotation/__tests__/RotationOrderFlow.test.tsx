@@ -177,4 +177,82 @@ describe('ROTATION-0005a order flow', () => {
     render(<RotationOrderFlow rot={rot} verdict={hold} prices={prices} ordersEnabled onRecorded={() => {}} deps={makeDeps()} now={() => OPEN} />);
     expect(screen.queryByTestId('rotation-order-flow')).toBeNull();
   });
+
+describe('ROTATION-0005b half, watching, reprice', () => {
+  const never = () => new Promise<void>(() => {});
+  const setup2 = (deps: RotationBrokerDeps, extra: Partial<React.ComponentProps<typeof RotationOrderFlow>> = {}) => {
+    const onRecorded = vi.fn();
+    render(<RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled onRecorded={onRecorded} deps={deps} now={() => OPEN} wait={never} {...extra} />);
+    return onRecorded;
+  };
+
+  it('a row Preview starts a half sale, and recording splits the position', async () => {
+    const deps = makeDeps({
+      orderStatus: vi.fn(async (id: string) => (id === 'S1'
+        ? { state: 'filled' as const, rawStatus: 'Filled', filledQuantity: 100, avgFillPrice: 49.9 }
+        : { state: 'filled' as const, rawStatus: 'Filled', filledQuantity: 7, avgFillPrice: 641 })),
+    });
+    const onRecorded = setup2(deps, { request: { mode: 'half', nonce: 1 } });
+    expect(await screen.findByTestId('rotation-preview')).toHaveTextContent('sell 100 TQQQ');
+    expect(deps.submit).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText('I confirm this sells at a loss'));
+    await userEvent.click(screen.getByRole('button', { name: 'Send the sell order' }));
+    await waitFor(() => expect(deps.submit).toHaveBeenCalledTimes(1));
+    expect(deps.submit.mock.calls[0][0].legs[0]).toMatchObject({ symbol: 'TQQQ', quantity: 100 });
+    await userEvent.click(await screen.findByRole('button', { name: 'Check if it filled' }));
+    await screen.findByTestId('rotation-buy-preview');
+    await userEvent.click(screen.getByRole('button', { name: 'Send the buy order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Check if it filled' }));
+    await waitFor(() => expect(onRecorded).toHaveBeenCalledTimes(1));
+    const [kept, added] = onRecorded.mock.calls[0];
+    expect(kept).toMatchObject({ leg: 'leveraged', shares: 100 });
+    expect(added).toMatchObject({ leg: 'base', shares: 7, legEntryPrice: 641 });
+  });
+
+  it('a sent sell is watched without pressing anything', async () => {
+    const deps = makeDeps();
+    let release: () => void = () => {};
+    let calls = 0;
+    const wait = () => (calls++ === 0 ? new Promise<void>(r => { release = r; }) : never());
+    setup2(deps, { wait });
+    await userEvent.click(screen.getByRole('button', { name: /Start rotation/ }));
+    await userEvent.click(await screen.findByLabelText('I confirm this sells at a loss'));
+    await userEvent.click(screen.getByRole('button', { name: 'Send the sell order' }));
+    await waitFor(() => expect(deps.submit).toHaveBeenCalledTimes(1));
+    expect(deps.orderStatus).not.toHaveBeenCalled();
+    release();
+    expect(await screen.findByTestId('rotation-buy-preview')).toHaveTextContent('buy 15 QQQ');
+    expect(deps.orderStatus).toHaveBeenCalledWith('S1');
+  });
+
+  it('cancel and re-price gives a fresh preview only after the broker confirms nothing filled', async () => {
+    let state: 'working' | 'cancelled' = 'working';
+    const deps = makeDeps({
+      orderStatus: vi.fn(async () => ({ state, rawStatus: state, filledQuantity: 0, avgFillPrice: null })) as any,
+      cancel: vi.fn(async () => { state = 'cancelled'; }),
+      quote: vi.fn(async (s: string) => (s === 'TQQQ' ? 50.2 : 640)),
+    });
+    setup2(deps);
+    await userEvent.click(screen.getByRole('button', { name: /Start rotation/ }));
+    await userEvent.click(await screen.findByLabelText('I confirm this sells at a loss'));
+    await userEvent.click(screen.getByRole('button', { name: 'Send the sell order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel and re-price' }));
+    expect(await screen.findByTestId('rotation-preview')).toBeInTheDocument();
+    expect(deps.cancel).toHaveBeenCalledTimes(1);
+    expect(deps.submit).toHaveBeenCalledTimes(1); // the new order is NOT sent until confirmed again
+  });
+
+  it('will not re-price an order that has partly filled', async () => {
+    const deps = makeDeps({
+      orderStatus: vi.fn(async () => ({ state: 'cancelled', rawStatus: 'Cancelled', filledQuantity: 60, avgFillPrice: 50 })) as any,
+    });
+    setup2(deps);
+    await userEvent.click(screen.getByRole('button', { name: /Start rotation/ }));
+    await userEvent.click(await screen.findByLabelText('I confirm this sells at a loss'));
+    await userEvent.click(screen.getByRole('button', { name: 'Send the sell order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel and re-price' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('60 shares filled');
+    expect(screen.queryByTestId('rotation-preview')).toBeNull();
+  });
+});
 });

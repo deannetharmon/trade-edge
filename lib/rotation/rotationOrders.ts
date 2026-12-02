@@ -5,7 +5,7 @@
 // trader pressing each step. Limits sit slightly through the market so the order fills; a limit never lets a spike fill at any price.
 
 import { currentSymbol, type Rotation } from './rotationEngine';
-import type { RotationVerdict } from './rotationVerdict';
+import { LOSS_LOCK_PCT, type RotationVerdict } from './rotationVerdict';
 
 /** How far through the market the limit sits (sell below, buy above), in %. */
 export const ROTATION_LIMIT_THROUGH_PCT = 0.3;
@@ -36,7 +36,11 @@ export function buildRotationStockOrder(side: RotationOrderSide, symbol: string,
   return { ok: true, order: { 'time-in-force': 'Day', 'order-type': 'Limit', price: limitPrice.toFixed(2), legs: [{ symbol, quantity, action: side === 'sell' ? 'Sell to Close' : 'Buy to Open', 'order-leg-type': 'Equity' }] } };
 }
 
+export type RotationOrderMode = 'all' | 'half';
+
 export interface RotationOrderPlan {
+  /** 'all' rotates the whole position; 'half' sells half the leveraged shares into the 1x fund and keeps the rest. */
+  mode: RotationOrderMode;
   sell: { symbol: string; quantity: number; refPrice: number; limit: number };
   buy: { symbol: string; refPrice: number; limit: number; quantityEstimate: number };
   /** Cash that stays out of the new position (the cash taken out of a rally or stop). Taken from the plan, never recomputed. */
@@ -49,24 +53,39 @@ export interface RotationOrderPlan {
 
 export type RotationPlanResult = { ok: true; plan: RotationOrderPlan } | { ok: false; reason: string };
 
-/** Only a ROTATE NOW verdict produces a plan. `sellable` is the shares the account really has free to sell (not tied up in covered calls). */
-export function planRotationOrders(rot: Rotation, verdict: RotationVerdict, prices: { base: number | null; leveraged: number | null }, sellable: number | null, now: number = Date.now()): RotationPlanResult {
-  if (verdict.kind !== 'ROTATE_NOW') return { ok: false, reason: 'The rule does not say rotate right now, so no orders can be prepared.' };
+/**
+ * A plan for the sell and the buy behind it. 'all' (the default) rotates the whole position and is for a ROTATE NOW verdict, or for a leveraged
+ * position that is down or past a stop when the trader picks it from the choices. 'half' sells half the leveraged shares (rounded down) into the 1x
+ * fund, for the same positions. `sellable` is the shares the account really has free to sell (not tied up in covered calls).
+ */
+export function planRotationOrders(rot: Rotation, verdict: RotationVerdict, prices: { base: number | null; leveraged: number | null }, sellable: number | null, now: number = Date.now(), mode: RotationOrderMode = 'all'): RotationPlanResult {
   const toBase = rot.leg === 'leveraged';
+  const chosen = verdict.kind !== 'ROTATE_NOW' && toBase && verdict.scenario != null;
+  if (mode === 'half') {
+    if (!toBase || (verdict.kind !== 'ROTATE_NOW' && verdict.scenario == null)) return { ok: false, reason: 'Selling half is offered for a leveraged position that is down or past a stop.' };
+  } else if (verdict.kind !== 'ROTATE_NOW' && !chosen) return { ok: false, reason: 'The rule does not say rotate right now, so no orders can be prepared.' };
   const sellSymbol = currentSymbol(rot);
   const buySymbol = toBase ? rot.base : rot.leveraged;
   const sellPrice = toBase ? prices.leveraged : prices.base;
   const buyPrice = toBase ? prices.base : prices.leveraged;
   if (!(sellPrice && sellPrice > 0) || !(buyPrice && buyPrice > 0)) return { ok: false, reason: `No usable price for ${sellSymbol} or ${buySymbol} yet.` };
+  const sellQty = mode === 'half' ? Math.floor(rot.shares / 2) : rot.shares;
+  if (sellQty < 1) return { ok: false, reason: `Too few ${sellSymbol} shares to sell half.` };
   if (sellable == null) return { ok: false, reason: `Could not confirm how many ${sellSymbol} shares your account has free to sell. Nothing was prepared.` };
-  if (sellable < rot.shares) return { ok: false, reason: `Your account has ${sellable} ${sellSymbol} shares free to sell, but this rotation tracks ${rot.shares}. Shares tied up in covered calls cannot be sold. Fix the difference first.` };
+  if (sellable < sellQty) return { ok: false, reason: `Your account has ${sellable} ${sellSymbol} shares free to sell, but this ${mode === 'half' ? 'sale needs' : 'rotation tracks'} ${sellQty}. Shares tied up in covered calls cannot be sold. Fix the difference first.` };
   const sellLimit = limitThroughMarket('sell', sellPrice);
   const buyLimit = limitThroughMarket('buy', buyPrice);
-  const proceedsEstimate = cents(rot.shares * sellLimit);
-  const keepCash = toBase ? (verdict.advice.cashOut ?? 0) : 0;
+  const proceedsEstimate = cents(sellQty * sellLimit);
+  // Cash kept out of the new position: the rule's cash-out for a ROTATE NOW; for a chosen full sale, what is above the base amount; none for half.
+  const keepCash = mode === 'half' ? 0 : toBase ? (verdict.kind === 'ROTATE_NOW' ? (verdict.advice.cashOut ?? 0) : Math.max(0, cents(sellQty * sellPrice - verdict.effectiveBase))) : 0;
   const quantityEstimate = Math.max(0, Math.floor((proceedsEstimate - keepCash) / buyLimit));
   if (quantityEstimate <= 0) return { ok: false, reason: `The sale would not buy even one ${buySymbol} share.` };
-  return { ok: true, plan: { sell: { symbol: sellSymbol, quantity: rot.shares, refPrice: sellPrice, limit: sellLimit }, buy: { symbol: buySymbol, refPrice: buyPrice, limit: buyLimit, quantityEstimate }, keepCash, proceedsEstimate, realizedLoss: verdict.realizedLoss, lossLock: verdict.lossLock, preparedAt: now } };
+  const paid = sellQty * rot.legEntryPrice;
+  const sold = sellQty * sellPrice;
+  const useVerdict = mode === 'all' && verdict.kind === 'ROTATE_NOW';
+  const realizedLoss = useVerdict ? verdict.realizedLoss : toBase && paid > sold ? cents(paid - sold) : 0;
+  const lossLock = useVerdict ? verdict.lossLock : realizedLoss > 0 && (1 - sold / paid) * 100 >= LOSS_LOCK_PCT;
+  return { ok: true, plan: { mode, sell: { symbol: sellSymbol, quantity: sellQty, refPrice: sellPrice, limit: sellLimit }, buy: { symbol: buySymbol, refPrice: buyPrice, limit: buyLimit, quantityEstimate }, keepCash, proceedsEstimate, realizedLoss, lossLock, preparedAt: now } };
 }
 
 /** Whole shares to buy from what the sale really brought in. Never more than that cash can pay for at the buy limit. */

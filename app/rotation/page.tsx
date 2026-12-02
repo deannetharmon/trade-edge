@@ -175,7 +175,8 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
   );
 }
 
-function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete }: { rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation) => void; onDelete: () => void }) {
+function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelete }: { rot: Rotation; ordersEnabled: boolean; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation, added?: Rotation) => void; onDelete: () => void }) {
+  const [request, setRequest] = useState<{ mode: 'all' | 'half'; nonce: number } | undefined>(undefined);
   const verdict = evaluateRotationVerdict(rot, prices, ctx);
   const advice = verdict.advice;
   const sync = held ? reconcileWithAccount(rot, held) : null;
@@ -223,7 +224,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
       </div>
       {verdict.scenario ? (
         <>
-          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} />
+          <RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} onPreview={mode => setRequest({ mode, nonce: Date.now() })} />
           <details className="mt-3 text-xs text-white/60" data-testid="rotation-details">
             <summary className="cursor-pointer">Details: the reasons, odds, history and backtest</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
@@ -241,7 +242,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
           <RotationBacktestSection rot={rot} />
         </>
       )}
-      <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} />
+      <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} request={request} />
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
           {sync.message}{sync.status === 'rotated' && <> <button onClick={openLogFromAccount} className="ml-1 underline">Record it from my account</button></>}
@@ -268,7 +269,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
           {rot.ledger.map(e => (
             <tr key={e.id} className="border-t border-white/5">
               <td className="py-1">{e.date}</td>
-              <td>{e.kind === 'open' ? 'Open' : e.kind === 'to-base' ? `Rotate → ${rot.base}` : `Rotate → ${rot.leveraged}`}</td>
+              <td>{e.kind === 'open' ? 'Open' : e.kind === 'to-base' ? `Rotate → ${rot.base}` : e.kind === 'trim' ? `Sold part → ${rot.base}` : `Rotate → ${rot.leveraged}`}</td>
               <td>{e.bought.symbol} {e.bought.shares.toLocaleString('en-US')} @ {e.bought.price.toFixed(2)}</td>
               <td className="text-right">{money(e.bought.shares * e.bought.price)}</td>
               <td className="text-right text-emerald-400">{e.cashOut ? `+${money(e.cashOut)}` : '—'}</td>
@@ -421,7 +422,7 @@ export default function RotationPage() {
         {quoteError && <p role="alert" className="text-xs text-amber-400">{quoteError}</p>}
         {rotations.map(rot => (
           <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)} ordersEnabled={ordersEnabled}
-            onChange={next => void persist(rotations.map(r => (r.id === rot.id ? next : r)))}
+            onChange={(next, added) => void persist([...rotations.map(r => (r.id === rot.id ? next : r)), ...(added ? [added] : [])])}
             onDelete={() => void persist(rotations.filter(r => r.id !== rot.id))} />
         ))}
         <p className="text-xs text-white/40">Leveraged funds aim for a multiple of one day&apos;s move. Over longer periods they can lose value even when the underlying goes nowhere, and a fall can be deeper than the multiple suggests. Check the fund&apos;s current leverage, your broker&apos;s availability and the spread before trading.</p>

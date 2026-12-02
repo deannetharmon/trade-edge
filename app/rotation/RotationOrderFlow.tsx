@@ -6,15 +6,18 @@
 // Nothing is sent by the page on its own. Each send is a button press, behind: orders switched on, LIVE mode, regular market hours,
 // a price still within 1% of the preview, and (for a stop that locks in a big loss) the trader's explicit OK.
 // Every step is saved in this browser BEFORE the broker is called, so a reload can never lead to sending the same order twice.
+// ROTATION-0005b: a sent order is checked on its own every few seconds (read-only) so a fill shows without pressing anything; a working order can be
+// cancelled and re-priced at the current price (only once the broker confirms it was cancelled with nothing filled); and half the leveraged shares
+// can be sold into the 1x fund, which splits the tracked position in two.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePortfolioMode } from '@/components/portfolio-mode/PortfolioModeProvider';
 import { assertLiveContextReady } from '@/lib/portfolio-mode/guardrails';
-import { applyRotation, type Rotation } from '@/lib/rotation/rotationEngine';
+import { applyRotation, splitRotationAfterTrim, type Rotation } from '@/lib/rotation/rotationEngine';
 import type { RotationVerdict } from '@/lib/rotation/rotationVerdict';
 import {
   buildRotationStockOrder, buyQuantityFromProceeds, isRegularMarketHours, limitThroughMarket, planRotationOrders, priceDrifted,
-  type RotationOrderPlan,
+  type RotationOrderMode, type RotationOrderPlan,
 } from '@/lib/rotation/rotationOrders';
 import { realRotationBroker, type DryRunResult, type RotationBrokerDeps } from '@/lib/rotation/rotationBroker';
 
@@ -41,9 +44,14 @@ const STEPS: Array<{ stages: Stage[]; label: string }> = [
   { stages: ['buy-sending', 'buy-sent'], label: '4. Buy' },
 ];
 
-export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecorded, deps = realRotationBroker, now = Date.now }: {
+const POLL_MS = 5000;
+const MAX_POLLS = 360; // about 30 minutes, then it stops checking by itself
+
+export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecorded, deps = realRotationBroker, now = Date.now, request, pollMs = POLL_MS, wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms)) }: {
   rot: Rotation; verdict: RotationVerdict; prices: { base: number | null; leveraged: number | null };
-  ordersEnabled: boolean; onRecorded: (next: Rotation) => void; deps?: RotationBrokerDeps; now?: () => number;
+  ordersEnabled: boolean; onRecorded: (next: Rotation, added?: Rotation) => void; deps?: RotationBrokerDeps; now?: () => number;
+  /** A row's Preview button on the card: start this kind of sale when the nonce changes. */
+  request?: { mode: RotationOrderMode; nonce: number }; pollMs?: number; wait?: (ms: number) => Promise<void>;
 }) {
   const mode = usePortfolioMode();
   const [flow, setFlow] = useState<Flow>({ stage: 'idle' });
@@ -63,6 +71,28 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
     setFlow(saved);
   }, [rot.id]);
 
+  // Latest handlers for the watcher and the row buttons, so they never act on a stale flow.
+  const latest = useRef({ checkSell: () => Promise.resolve(), checkBuy: () => Promise.resolve(), start: (_m: RotationOrderMode) => Promise.resolve() });
+  const lastNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (!request || lastNonce.current === request.nonce) return;
+    lastNonce.current = request.nonce;
+    if (flow.stage === 'idle') void latest.current.start(request.mode);
+  }, [request, flow.stage]);
+  useEffect(() => {
+    if (flow.stage !== 'sell-sent' && flow.stage !== 'buy-sent') return;
+    let stop = false;
+    const which = flow.stage;
+    (async () => {
+      for (let i = 0; i < MAX_POLLS && !stop; i++) {
+        await wait(pollMs);
+        if (stop) return;
+        try { await (which === 'sell-sent' ? latest.current.checkSell() : latest.current.checkBuy()); } catch { /* a failed look is retried next time */ }
+      }
+    })();
+    return () => { stop = true; };
+  }, [flow.stage, pollMs, wait]);
+
   const update = (next: Flow) => { setFlow(next); save(rot.id, next); };
   const reset = (keepMessage = false) => { setFlow({ stage: 'idle' }); save(rot.id, null); setDry(null); setOkLoss(false); if (!keepMessage) { setMsg(''); setError(''); } };
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(''); setMsg(''); try { await fn(); } catch (e: any) { setError(e?.message ?? 'Something went wrong. Nothing further was sent.'); } finally { setBusy(false); } };
@@ -74,11 +104,13 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
   };
   const hoursBlock = (): string | null => (isRegularMarketHours(now()) ? null : 'The market is closed. Orders can be sent from 9:30am to 4:00pm New York time, Monday to Friday.');
 
-  const start = () => run(async () => {
+  const start = (mode: RotationOrderMode = 'all', fresh = false) => run(async () => {
     const blocked = gate(); if (blocked) { setError(blocked); return; }
     const sellSymbol = rot.leg === 'leveraged' ? rot.leveraged : rot.base;
     const sellable = await deps.sellableShares(sellSymbol);
-    const planned = planRotationOrders(rot, verdict, prices, sellable);
+    let use = prices;
+    if (fresh) { const [b, l] = await Promise.all([deps.quote(rot.base), deps.quote(rot.leveraged)]); use = { base: b ?? prices.base, leveraged: l ?? prices.leveraged }; }
+    const planned = planRotationOrders(rot, verdict, use, sellable, now(), mode);
     if (!planned.ok) { setError(planned.reason); return; }
     const sellOrder = buildRotationStockOrder('sell', planned.plan.sell.symbol, planned.plan.sell.quantity, planned.plan.sell.limit);
     if (!sellOrder.ok) { setError(sellOrder.reason); return; }
@@ -141,6 +173,14 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
     const plan = flow.plan; const buy = flow.buy; const id = flow.buyOrderId; const sellFill = flow.sellFill; if (!plan || !buy || !id || !sellFill) return;
     const s = await deps.orderStatus(id);
     if (s.state === 'filled' && s.filledQuantity > 0 && s.avgFillPrice) {
+      if (plan.mode === 'half') {
+        const split = splitRotationAfterTrim(rot, { sellShares: sellFill.qty, soldPrice: sellFill.avg, boughtShares: s.filledQuantity, boughtPrice: s.avgFillPrice, now: new Date(now()) });
+        if (!split) { setError('Both orders filled, but the split could not be recorded. Use "I rotated: record it" with your real fills.'); reset(true); return; }
+        onRecorded(split.kept, split.added);
+        reset();
+        setMsg(`Both orders filled. You now track ${split.kept.shares.toLocaleString('en-US')} ${rot.leveraged} and ${split.added.shares.toLocaleString('en-US')} ${rot.base} as two positions, from the real fill prices.`);
+        return;
+      }
       onRecorded(applyRotation(rot, { soldPrice: sellFill.avg, boughtPrice: s.avgFillPrice, boughtShares: s.filledQuantity }));
       reset();
       setMsg('Both orders filled. The rotation is recorded from the real fill prices.');
@@ -156,7 +196,34 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
     setMsg('Cancel requested. Check the order to see where it ended.');
   });
 
-  if (flow.stage === 'idle' && verdict.kind !== 'ROTATE_NOW' && !interrupted && !msg && !error) return null;
+  latest.current = { checkSell, checkBuy, start: m => start(m) };
+
+  // Reprice: cancel the working order, and only when the broker confirms it ended with nothing filled, prepare a fresh preview at today's price.
+  const reprice = (which: 'sell' | 'buy') => run(async () => {
+    const id = which === 'sell' ? flow.sellOrderId : flow.buyOrderId; const plan = flow.plan; if (!id || !plan) return;
+    const first = await deps.orderStatus(id);
+    if (first.state === 'filled') { setMsg('That order already filled. Use "Check if it filled".'); return; }
+    if (first.state === 'working') await deps.cancel(id);
+    const after = await deps.orderStatus(id);
+    if (after.filledQuantity > 0) { setError(`The order has ${after.filledQuantity} shares filled, so it cannot be re-priced safely. Check your broker.`); return; }
+    if (after.state !== 'cancelled') { setMsg('Cancel requested. The broker has not confirmed it yet. Press "Cancel and re-price" again in a moment.'); return; }
+    if (which === 'sell') {
+      const sellable = await deps.sellableShares(plan.sell.symbol);
+      const [b, l] = await Promise.all([deps.quote(rot.base), deps.quote(rot.leveraged)]);
+      const planned = planRotationOrders(rot, verdict, { base: b ?? prices.base, leveraged: l ?? prices.leveraged }, sellable, now(), plan.mode);
+      if (!planned.ok) { setError(planned.reason); reset(true); return; }
+      const so = buildRotationStockOrder('sell', planned.plan.sell.symbol, planned.plan.sell.quantity, planned.plan.sell.limit);
+      if (!so.ok) { setError(so.reason); reset(true); return; }
+      setDry(await deps.dryRun(so.order)); setOkLoss(false);
+      update({ stage: 'preview', plan: planned.plan });
+      setMsg('The old order was cancelled with nothing filled. Here is a fresh preview at the current price.');
+    } else {
+      await prepareBuy({ ...flow, stage: 'buy-ready', buyOrderId: undefined, buy: undefined });
+      setMsg('The old buy was cancelled with nothing filled. Here is a fresh buy preview at the current price.');
+    }
+  });
+
+  if (flow.stage === 'idle' && verdict.kind !== 'ROTATE_NOW' && !request && !interrupted && !msg && !error) return null;
   const plan = flow.plan;
   const activeStep = STEPS.findIndex(s => s.stages.includes(flow.stage));
   const btn = 'rounded border border-white/20 px-2 py-1 text-xs text-white/80 hover:text-white disabled:opacity-40';
@@ -167,7 +234,7 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
       {interrupted && <p role="alert" className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">{interrupted}</p>}
       {flow.stage === 'idle' ? (
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={start} disabled={busy || verdict.kind !== 'ROTATE_NOW'} className={go}>{busy ? 'Preparing…' : 'Start rotation: preview the orders'}</button>
+          <button onClick={() => start()} disabled={busy || verdict.kind !== 'ROTATE_NOW'} className={go}>{busy ? 'Preparing…' : 'Start rotation: preview the orders'}</button>
           <span className="text-white/50">{ordersEnabled ? 'Nothing is sent until you confirm each step.' : 'Orders are switched off (checkbox at the top of this page).'}</span>
         </div>
       ) : (
@@ -186,7 +253,7 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
           {(flow.stage === 'sell-sending' || flow.stage === 'sell-sent') && plan && (
             <div className="space-y-2">
               <p>Sell order {flow.stage === 'sell-sending' ? 'being sent…' : <>sent for {plan.sell.quantity.toLocaleString('en-US')} {plan.sell.symbol}. Order id {flow.sellOrderId}.</>}</p>
-              <div className="flex gap-2"><button onClick={checkSell} disabled={busy || flow.stage === 'sell-sending'} className={go}>Check if it filled</button><button onClick={() => cancel('sell')} disabled={busy || flow.stage === 'sell-sending'} className={btn}>Cancel the order</button><button onClick={() => reset()} className={btn}>Stop here (I will finish at my broker)</button></div>
+              <div className="flex gap-2"><button onClick={checkSell} disabled={busy || flow.stage === 'sell-sending'} className={go}>Check if it filled</button><button onClick={() => cancel('sell')} disabled={busy || flow.stage === 'sell-sending'} className={btn}>Cancel the order</button><button onClick={() => reprice('sell')} disabled={busy || flow.stage === 'sell-sending'} className={btn}>Cancel and re-price</button><button onClick={() => reset()} className={btn}>Stop here (I will finish at my broker)</button></div>
             </div>
           )}
           {flow.stage === 'buy-ready' && plan && flow.sellFill && !flow.buy && (
@@ -205,7 +272,7 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
           {(flow.stage === 'buy-sending' || flow.stage === 'buy-sent') && plan && flow.buy && (
             <div className="space-y-2">
               <p>Buy order {flow.stage === 'buy-sending' ? 'being sent…' : <>sent for {flow.buy.quantity.toLocaleString('en-US')} {plan.buy.symbol}. Order id {flow.buyOrderId}.</>}</p>
-              <div className="flex gap-2"><button onClick={checkBuy} disabled={busy || flow.stage === 'buy-sending'} className={go}>Check if it filled</button><button onClick={() => cancel('buy')} disabled={busy || flow.stage === 'buy-sending'} className={btn}>Cancel the order</button></div>
+              <div className="flex gap-2"><button onClick={checkBuy} disabled={busy || flow.stage === 'buy-sending'} className={go}>Check if it filled</button><button onClick={() => cancel('buy')} disabled={busy || flow.stage === 'buy-sending'} className={btn}>Cancel the order</button><button onClick={() => reprice('buy')} disabled={busy || flow.stage === 'buy-sending'} className={btn}>Cancel and re-price</button></div>
             </div>
           )}
         </>
