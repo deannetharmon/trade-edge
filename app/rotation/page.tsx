@@ -12,9 +12,12 @@ import { getWheelQuote } from '@/lib/wheel/chainSearch';
 import { getBrokerPositionsRaw } from '@/lib/scans/tastytrade-client';
 import { findRotationCandidates, heldBySymbol, reconcileWithAccount, rotationInputFromCandidate, type HeldPosition, type RotationCandidate } from '@/lib/rotation/rotationCandidates';
 import { leveragedProduct, relatedLeveragedProducts } from '@/lib/leveragedProductMap';
+import { fetchRotationBars } from '@/lib/rotation/rotationBars';
+import { buildRotationContext, type Bar, type RotationContext } from '@/lib/rotation/rotationSignals';
+import { evaluateRotationVerdict, type RotationVerdictKind } from '@/lib/rotation/rotationVerdict';
 import {
-  applyRotation, createRotation, currentSymbol, evaluateRotation, ROTATION_DEFAULTS, totalCashOut,
-  type Rotation, type RotationAdvice, type RotationLeg,
+  applyRotation, createRotation, currentSymbol, ROTATION_DEFAULTS, ROTATION_GUARDRAIL_DEFAULTS, totalCashOut, updateRotationRules,
+  type Rotation, type RotationLeg,
 } from '@/lib/rotation/rotationEngine';
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
@@ -78,15 +81,77 @@ function NewRotation({ onAdd }: { onAdd: (r: Rotation) => void }) {
   );
 }
 
-function RotationCard({ rot, prices, held, onChange, onDelete }: { rot: Rotation; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; onChange: (r: Rotation) => void; onDelete: () => void }) {
-  const advice: RotationAdvice = evaluateRotation(rot, prices);
+const VERDICT_LABEL: Record<RotationVerdictKind, string> = { ROTATE_NOW: 'ROTATE NOW', GETTING_CLOSE: 'GETTING CLOSE', HOLD: 'HOLD', WAIT: 'WAIT' };
+const VERDICT_TONE: Record<RotationVerdictKind, { border: string; chip: string }> = {
+  ROTATE_NOW: { border: 'border-emerald-500/60', chip: 'bg-emerald-600 text-white' },
+  GETTING_CLOSE: { border: 'border-amber-500/60', chip: 'bg-amber-500 text-black' },
+  HOLD: { border: 'border-white/10', chip: 'bg-white/15 text-white' },
+  WAIT: { border: 'border-red-500/50', chip: 'bg-red-600 text-white' },
+};
+
+const fmt = (n: number | null, d = 0) => (n == null ? '—' : n.toFixed(d));
+
+/** RSI chips (context only, never part of the verdict), the decay line, and the as-of date. */
+function ContextStrip({ rot, ctx }: { rot: Rotation; ctx: RotationContext | null }) {
+  if (!ctx || ctx.asOf == null) return <p className="mt-2 text-xs text-white/40" data-testid="rotation-context">Loading price history for trend, RSI and decay…</p>;
+  const dec = ctx.decay;
+  return (
+    <div className="mt-2 space-y-1 text-xs text-white/60" data-testid="rotation-context">
+      <div className="flex flex-wrap items-center gap-2">
+        <span title="Context only. RSI never changes the verdict.">{rot.base} RSI, context only:</span>
+        <span className="rounded bg-white/10 px-1.5 py-0.5">daily {fmt(ctx.baseRsi.daily)}</span>
+        <span className="rounded bg-white/10 px-1.5 py-0.5">weekly {fmt(ctx.baseRsi.weekly)}</span>
+        <span className="rounded bg-white/10 px-1.5 py-0.5">monthly {fmt(ctx.baseRsi.monthly)}</span>
+        <span className="rounded bg-white/10 px-1.5 py-0.5">200-day {ctx.baseAboveSma200 == null ? '—' : ctx.baseAboveSma200 ? 'above' : 'below'}</span>
+        <span className="rounded bg-white/10 px-1.5 py-0.5">volatility {fmt(ctx.baseVolPct)}%</span>
+      </div>
+      {dec && <div data-testid="rotation-decay">Since {dec.sinceDate}: {rot.leveraged} {dec.levPct >= 0 ? '+' : ''}{dec.levPct.toFixed(1)}%. {leveragedProduct(rot.leveraged)?.multiple}× {rot.base} would be {dec.expectedLevPct >= 0 ? '+' : ''}{dec.expectedLevPct.toFixed(1)}%. Decay {dec.costPts <= 0 ? 'cost you' : 'helped you by'} {Math.abs(dec.costPts).toFixed(1)} points.</div>}
+      {ctx.expectedDragPctPerYear != null && <div>At today&apos;s volatility a {leveragedProduct(rot.leveraged)?.multiple}× fund would lose about {Math.round(ctx.expectedDragPctPerYear)}% a year to decay if {rot.base} went nowhere. As of {ctx.asOf}.</div>}
+    </div>
+  );
+}
+
+function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation) => void }) {
+  const [v, setV] = useState({
+    baseAmount: String(rot.baseAmount), rallyPct: String(rot.rallyPct), dipPct: String(rot.dipPct),
+    stopFloorPct: String(rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct), maxRelevers: String(rot.maxRelevers ?? ROTATION_GUARDRAIL_DEFAULTS.maxRelevers),
+    trendStop: rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop,
+  });
+  const [err, setErr] = useState('');
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV(prev => ({ ...prev, [k]: k === 'trendStop' ? e.target.checked : e.target.value }));
+  const save = () => {
+    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop });
+    if (!next) { setErr('Every number must be above zero. The stop floor must be under 100 and re-levers a whole number from 1 to 10.'); return; }
+    setErr(''); onChange(next);
+  };
+  return (
+    <details className="mt-2 text-xs text-white/60">
+      <summary className="cursor-pointer">Rules and guardrails</summary>
+      <div className="mt-2 flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1">Base to keep in ($)<input aria-label="Base amount" className={`${input} w-28`} value={v.baseAmount} onChange={set('baseAmount')} /></label>
+        <label className="flex flex-col gap-1">Rally rule %<input aria-label="Rally percent" className={`${input} w-16`} value={v.rallyPct} onChange={set('rallyPct')} /></label>
+        <label className="flex flex-col gap-1">Dip rule %<input aria-label="Dip percent" className={`${input} w-16`} value={v.dipPct} onChange={set('dipPct')} /></label>
+        <label className="flex flex-col gap-1">Stop floor %<input aria-label="Stop floor percent" className={`${input} w-16`} value={v.stopFloorPct} onChange={set('stopFloorPct')} /></label>
+        <label className="flex flex-col gap-1">Max re-levers per cycle<input aria-label="Max re-levers" className={`${input} w-16`} value={v.maxRelevers} onChange={set('maxRelevers')} /></label>
+        <label className="flex items-center gap-1"><input type="checkbox" aria-label="Trend stop" checked={v.trendStop} onChange={set('trendStop')} /> Exit when {rot.base} closes below its 200-day average</label>
+        <button onClick={save} className="rounded border border-white/20 px-2 py-1 text-white/80 hover:text-white">Save rules</button>
+      </div>
+      <p className="mt-1 text-white/40">The rally and dip rules widen and narrow with {rot.base}&apos;s volatility, within limits. Practitioner rules with limited evidence behind them, not advice.</p>
+      {err && <p role="alert" className="mt-1 text-red-400">{err}</p>}
+    </details>
+  );
+}
+
+function RotationCard({ rot, prices, held, ctx, onChange, onDelete }: { rot: Rotation; prices: { base: number | null; leveraged: number | null }; held: Record<string, HeldPosition> | null; ctx: RotationContext | null; onChange: (r: Rotation) => void; onDelete: () => void }) {
+  const verdict = evaluateRotationVerdict(rot, prices, ctx);
+  const advice = verdict.advice;
   const sync = held ? reconcileWithAccount(rot, held) : null;
   const [logging, setLogging] = useState(false);
   const [sold, setSold] = useState(''); const [bought, setBought] = useState(''); const [boughtShares, setBoughtShares] = useState('');
   const toBase = rot.leg === 'leveraged';
   const heldPrice = toBase ? prices.leveraged : prices.base;
   const newPrice = toBase ? prices.base : prices.leveraged;
-  const tone = advice.action === 'HOLD' ? 'border-white/10' : advice.action === 'ROTATE_TO_BASE' ? 'border-emerald-500/60' : 'border-amber-500/60';
+  const tone = VERDICT_TONE[verdict.kind].border;
 
   const openLog = () => {
     setSold(heldPrice ? String(heldPrice) : ''); setBought(newPrice ? String(newPrice) : '');
@@ -110,7 +175,8 @@ function RotationCard({ rot, prices, held, onChange, onDelete }: { rot: Rotation
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="text-xs text-white/50">{rot.leveraged} ↔ {rot.base} · keep {money(rot.baseAmount)} in · rally {rot.rallyPct}% · dip {rot.dipPct}%</div>
-          <h3 className="text-base font-bold text-white" data-testid="rotation-headline">{advice.headline}</h3>
+          <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${VERDICT_TONE[verdict.kind].chip}`} data-testid="rotation-verdict">{VERDICT_LABEL[verdict.kind]}</span>
+          <h3 className="mt-1 text-base font-bold text-white" data-testid="rotation-headline">{verdict.headline}</h3>
         </div>
         <div className="text-right text-xs text-white/60">
           <div>Holding {rot.shares.toLocaleString('en-US')} {currentSymbol(rot)}{advice.positionValue != null ? ` = ${money(advice.positionValue)}` : ''}</div>
@@ -118,12 +184,14 @@ function RotationCard({ rot, prices, held, onChange, onDelete }: { rot: Rotation
           <div className="font-semibold text-emerald-400">Cash taken out so far: {money(totalCashOut(rot))}</div>
         </div>
       </div>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{advice.lines.map(l => <li key={l}>{l}</li>)}</ul>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">{verdict.reasons.map(l => <li key={l}>{l}</li>)}</ul>
+      <ContextStrip rot={rot} ctx={ctx} />
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
           {sync.message}{sync.status === 'rotated' && <> <button onClick={openLogFromAccount} className="ml-1 underline">Record it from my account</button></>}
         </p>
       )}
+      <RulesEditor rot={rot} onChange={onChange} />
       <div className="mt-3 flex flex-wrap gap-2">
         <button onClick={openLog} className="rounded border border-white/20 px-2 py-1 text-xs text-white/80 hover:text-white">I rotated: record it</button>
         <button onClick={onDelete} className="rounded border border-white/10 px-2 py-1 text-xs text-white/50 hover:text-red-400">Remove</button>
@@ -207,6 +275,25 @@ export default function RotationPage() {
   const candidateSymbols = useMemo(() => Array.from(new Set(candidates.flatMap(c => [c.base, c.leveraged]))).filter(s => !symbols.includes(s)).sort(), [candidates, symbols]);
   const candKey = candidateSymbols.join(',');
   const [candQuotes, setCandQuotes] = useState<Record<string, number | null>>({});
+  // ROTATION-0004a: daily bars per symbol for the trend, RSI, volatility and decay. Undefined = not asked yet, null = could not be read.
+  const [bars, setBars] = useState<Record<string, Bar[] | null>>({});
+  const barSymbols = useMemo(() => Array.from(new Set([...symbols, ...candidates.slice(0, 8).flatMap(c => [c.base, c.leveraged])])).sort(), [symbols, candidates]);
+  const barKey = barSymbols.join(',');
+  useEffect(() => {
+    const missing = barKey ? barKey.split(',').filter(s => !(s in bars)) : [];
+    if (missing.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const s of missing) {
+        const b = await fetchRotationBars(s);
+        if (cancelled) return;
+        setBars(prev => ({ ...prev, [s]: b }));
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [barKey]);
+  const contextFor = useCallback((r: Rotation): RotationContext | null => (r.base in bars ? buildRotationContext(r, bars[r.base], bars[r.leveraged] ?? null) : null), [bars]);
   useEffect(() => {
     if (!candKey) return;
     (async () => {
@@ -235,12 +322,15 @@ export default function RotationPage() {
               {candidates.map(c => {
                 const px = { ...quotes, ...candQuotes };
                 const trial = c.avgCost ? createRotation(rotationInputFromCandidate(c)) : null;
-                const advice = trial ? evaluateRotation(trial, { base: px[c.base] ?? null, leveraged: px[c.leveraged] ?? null }) : null;
+                const candCtx = trial && c.base in bars ? buildRotationContext(trial, bars[c.base], bars[c.leveraged] ?? null) : null;
+                // A 1x holding is only judged once its trend and volatility have loaded; a leveraged holding can always be told to take profit.
+                const checking = !!trial && c.leg === 'base' && !(c.base in bars);
+                const verdict = trial && !checking ? evaluateRotationVerdict(trial, { base: px[c.base] ?? null, leveraged: px[c.leveraged] ?? null }, candCtx) : null;
                 return (
                   <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/10 p-2 text-sm">
                     <div>
                       <div className="font-semibold text-white">{c.shares.toLocaleString('en-US')} {c.heldSymbol}{c.avgCost ? ` @ ${c.avgCost.toFixed(2)}` : ''} <span className="text-xs font-normal text-white/50">({c.leg === 'leveraged' ? `3x/2x fund, 1x is ${c.base}` : `1x, leveraged partner ${c.leveraged}`})</span></div>
-                      <div className="text-xs text-white/70">{advice ? advice.headline : 'Cost basis unavailable from the broker. Add it by hand below.'}</div>
+                      <div className="text-xs text-white/70">{!trial ? 'Cost basis unavailable from the broker. Add it by hand below.' : checking ? 'Checking trend and volatility…' : verdict ? `${VERDICT_LABEL[verdict.kind]}: ${verdict.headline}` : ''}</div>
                       {c.coveredShares > 0 && <div className="text-xs text-amber-300">{c.coveredShares.toLocaleString('en-US')} of these shares are covered by short calls. Rotating them would leave those calls uncovered.</div>}
                     </div>
                     <button onClick={() => trackCandidate(c)} disabled={!c.avgCost} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Track this</button>
@@ -258,7 +348,7 @@ export default function RotationPage() {
         {saveError && <p role="alert" className="text-xs text-red-400">{saveError}</p>}
         {quoteError && <p role="alert" className="text-xs text-amber-400">{quoteError}</p>}
         {rotations.map(rot => (
-          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held}
+          <RotationCard key={rot.id} rot={rot} prices={{ base: quotes[rot.base] ?? null, leveraged: quotes[rot.leveraged] ?? null }} held={held} ctx={contextFor(rot)}
             onChange={next => void persist(rotations.map(r => (r.id === rot.id ? next : r)))}
             onDelete={() => void persist(rotations.filter(r => r.id !== rot.id))} />
         ))}

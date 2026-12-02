@@ -41,9 +41,15 @@ export interface Rotation {
   lastLeveragedExitPrice: number | null;
   ledger: RotationLedgerEntry[];
   createdAt: string;
+  /** ROTATION-0004a guardrails. Missing means the default in ROTATION_GUARDRAIL_DEFAULTS. */
+  stopFloorPct?: number;
+  maxRelevers?: number;
+  trendStop?: boolean;
 }
 
 export const ROTATION_DEFAULTS = { baseAmount: 100_000, rallyPct: 30, dipPct: 10 } as const;
+/** Stop floor: exit the leveraged fund when it is this % below what you paid. Re-lever cap: per cash-out cycle. Trend stop: exit when the 1x closes below its 200-day average. */
+export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true } as const;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pct = (n: number) => `${Math.abs(Math.round(n * 10) / 10)}%`;
@@ -191,6 +197,24 @@ export function applyRotation(rot: Rotation, done: LoggedRotation): Rotation {
   };
 }
 
+export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean }
+
+/** Changes the rules of a tracked rotation. Returns null when any number is not usable. */
+export function updateRotationRules(rot: Rotation, p: RotationRulesPatch): Rotation | null {
+  const ok = p.baseAmount > 0 && p.rallyPct > 0 && p.dipPct > 0 && p.stopFloorPct > 0 && p.stopFloorPct < 100 && Number.isInteger(p.maxRelevers) && p.maxRelevers >= 1 && p.maxRelevers <= 10;
+  return ok ? { ...rot, baseAmount: p.baseAmount, rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop } : null;
+}
+
+/** Re-leverages since the last cash-out (or the start): the count the cap applies to. */
+export function releversThisCycle(rot: Rotation): number {
+  let n = 0;
+  for (const e of rot.ledger) {
+    if (e.kind === 'open' || (e.kind === 'to-base' && e.cashOut > rot.baseAmount * 0.01)) n = 0; // a real cash-out, not rounding left over from a fill
+    else if (e.kind === 'to-leveraged') n += 1;
+  }
+  return n;
+}
+
 export const totalCashOut = (rot: Rotation): number => r2(rot.ledger.reduce((sum, e) => sum + e.cashOut, 0));
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -223,6 +247,9 @@ export function sanitizeRotations(input: unknown): Rotation[] {
       id: r.id, base, leveraged, baseAmount, rallyPct, dipPct, leg: r.leg, shares, legEntryPrice,
       lastLeveragedExitPrice: num(r.lastLeveragedExitPrice) != null && (r.lastLeveragedExitPrice as number) > 0 ? (r.lastLeveragedExitPrice as number) : null,
       ledger, createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
+      ...(num(r.stopFloorPct) != null && (r.stopFloorPct as number) > 0 && (r.stopFloorPct as number) < 100 ? { stopFloorPct: r.stopFloorPct as number } : {}),
+      ...(Number.isInteger(r.maxRelevers) && (r.maxRelevers as number) >= 1 && (r.maxRelevers as number) <= 10 ? { maxRelevers: r.maxRelevers as number } : {}),
+      ...(typeof r.trendStop === 'boolean' ? { trendStop: r.trendStop } : {}),
     });
   }
   return out;
