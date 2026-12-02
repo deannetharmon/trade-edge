@@ -143,13 +143,13 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
   const [v, setV] = useState({
     baseAmount: String(rot.baseAmount), rallyPct: String(rot.rallyPct), dipPct: String(rot.dipPct),
     stopFloorPct: String(rot.stopFloorPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct), maxRelevers: String(rot.maxRelevers ?? ROTATION_GUARDRAIL_DEFAULTS.maxRelevers),
-    trendStop: rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop,
+    trendStop: rot.trendStop ?? ROTATION_GUARDRAIL_DEFAULTS.trendStop, trendReentry: rot.trendReentry ?? ROTATION_GUARDRAIL_DEFAULTS.trendReentry,
     stopBufferPct: String(rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct), confirmCloses: String(rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses),
   });
   const [err, setErr] = useState('');
-  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV(prev => ({ ...prev, [k]: k === 'trendStop' ? e.target.checked : e.target.value }));
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV(prev => ({ ...prev, [k]: k === 'trendStop' || k === 'trendReentry' ? e.target.checked : e.target.value }));
   const save = () => {
-    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop, stopBufferPct: Number(v.stopBufferPct), confirmCloses: Number(v.confirmCloses) });
+    const next = updateRotationRules(rot, { baseAmount: Number(v.baseAmount), rallyPct: Number(v.rallyPct), dipPct: Number(v.dipPct), stopFloorPct: Number(v.stopFloorPct), maxRelevers: Number(v.maxRelevers), trendStop: v.trendStop, trendReentry: v.trendReentry, stopBufferPct: Number(v.stopBufferPct), confirmCloses: Number(v.confirmCloses) });
     if (!next) { setErr('Every number must be above zero. The stop floor must be under 100 and re-levers a whole number from 1 to 10, and the stop needs 1 to 5 closes and a buffer under 20%.'); return; }
     setErr(''); onChange(next);
   };
@@ -165,6 +165,7 @@ function RulesEditor({ rot, onChange }: { rot: Rotation; onChange: (r: Rotation)
         <label className="flex flex-col gap-1">Stop buffer %<input aria-label="Stop buffer percent" className={`${input} w-16`} value={v.stopBufferPct} onChange={set('stopBufferPct')} /></label>
         <label className="flex flex-col gap-1">Closes in a row<input aria-label="Closes in a row" className={`${input} w-16`} value={v.confirmCloses} onChange={set('confirmCloses')} /></label>
         <label className="flex items-center gap-1"><input type="checkbox" aria-label="Trend stop" checked={v.trendStop} onChange={set('trendStop')} /> Exit when {rot.base} closes below its 200-day average</label>
+        <label className="flex items-center gap-1"><input type="checkbox" aria-label="Trend return" checked={v.trendReentry} onChange={set('trendReentry')} /> Come back to {rot.leveraged} when {rot.base} is back above its 200-day average</label>
         <button onClick={save} className="rounded border border-white/20 px-2 py-1 text-white/80 hover:text-white">Save rules</button>
       </div>
       <p className="mt-1 text-white/40">The rally and dip rules widen and narrow with {rot.base}&apos;s volatility, within limits. Practitioner rules with limited evidence behind them, not advice.</p>
@@ -292,7 +293,9 @@ export default function RotationPage() {
     try {
       const token = await getAccessToken();
       const entries = await Promise.all(symbolKey.split(',').map(async s => [s, await getWheelQuote(s, token)] as const));
-      setQuotes(Object.fromEntries(entries)); setQuoteError('');
+      setQuotes(Object.fromEntries(entries));
+      const missing = entries.filter(([, px]) => px == null || !(px > 0)).map(([s]) => s);
+      setQuoteError(missing.length ? `Tastytrade returned no price for ${missing.join(' and ')}. Reload, or sign in again from the Portfolio page.` : '');
     } catch { setQuoteError('Could not get live prices. Sign in to Tastytrade from the Portfolio page and refresh.'); }
   }, [symbolKey]);
   useEffect(() => { void refresh(); }, [refresh]);

@@ -126,4 +126,21 @@ describe('ROTATION-0002 page', () => {
     expect(await screen.findByTestId('rotation-scenarios')).toHaveTextContent('Hard line: if TQQQ closes below $51.19');
     expect(screen.queryByTestId('rotation-floor-passed')).toBeNull();
   });
+
+  it('0008: says which price did not come back instead of waiting silently, and saves the return setting', async () => {
+    quoteMap = { ...DEFAULT_QUOTES, TQQQ: null as any };
+    const rot = createRotation({ base: 'QQQ', leveraged: 'TQQQ', leg: 'leveraged', shares: 200, entryPrice: 78.75, baseAmount: 15750 });
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { saved = JSON.parse(String(init.body)); return { ok: true, json: async () => ({ ok: true }) }; }
+      return { ok: true, json: async () => ({ rotations: [rot] }) };
+    }));
+    render(<RotationPage />);
+    expect(await screen.findByText(/Tastytrade returned no price for TQQQ/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Rules and guardrails'));
+    const box = screen.getByLabelText('Trend return');
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole('button', { name: 'Save rules' }));
+    await waitFor(() => expect(saved.rotations[0].trendReentry).toBe(false));
+  });
 });

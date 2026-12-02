@@ -73,6 +73,10 @@ export interface RotationContext {
   baseAboveSma200: boolean | null;
   /** ROTATION-0004c: how many of the latest closes in a row sit at least the stop buffer % under that day's 200-day average (0 to 5). Null when unknown. */
   baseBelowSmaStreak?: number | null;
+  /** ROTATION-0008: closes in a row (up to 5) at least the buffer % ABOVE that day's 200-day average. Null when unknown. */
+  baseAboveSmaStreak?: number | null;
+  /** ROTATION-0008: the 1x had a confirmed trend break (the stop's own test) since just before the last exit to the 1x fund. Null when unknown. */
+  baseBrokeTrendSinceExit?: boolean | null;
   baseRsi: { daily: number | null; weekly: number | null; monthly: number | null };
   baseVolPct: number | null;
   levVolPct: number | null;
@@ -97,6 +101,38 @@ export function belowStreak(closes: readonly number[], bufferPct: number): numbe
     n += 1;
   }
   return n;
+}
+
+/** Latest closes in a row (up to 5) that are at least bufferPct ABOVE that day's own 200-day average. Null when there is not enough history. */
+export function aboveStreak(closes: readonly number[], bufferPct: number): number | null {
+  if (closes.length < SMA_DAYS) return null;
+  let n = 0;
+  for (let back = 0; back < 5 && closes.length - back >= SMA_DAYS; back += 1) {
+    const upto = closes.slice(0, closes.length - back);
+    const avg = sma(upto, SMA_DAYS);
+    if (avg == null || !(upto[upto.length - 1] > avg * (1 + bufferPct / 100))) break;
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * Did the 1x fund have a confirmed trend break (confirmN closes in a row at least bufferPct under its own 200-day average) on or after
+ * `sinceDate`? The scan starts a week before it, because the stop that caused an exit is seen the close before the trade is made.
+ */
+export function trendBrokeSince(closes: readonly number[], dates: readonly string[], sinceDate: string, bufferPct: number, confirmN: number): boolean | null {
+  if (closes.length < SMA_DAYS || closes.length !== dates.length) return null;
+  const from = nyDateOf(Date.parse(`${sinceDate}T12:00:00Z`) - 7 * 86_400_000);
+  let run = 0; let sum = 0;
+  for (let i = 0; i < closes.length; i += 1) {
+    sum += closes[i];
+    if (i >= SMA_DAYS) sum -= closes[i - SMA_DAYS];
+    if (i < SMA_DAYS - 1) continue;
+    const avg = sum / SMA_DAYS;
+    run = closes[i] < avg * (1 - bufferPct / 100) ? run + 1 : 0;
+    if (dates[i] >= from && run >= confirmN) return true;
+  }
+  return false;
 }
 
 export function buildRotationContext(rot: Rotation, baseBars: readonly Bar[] | null, levBars: readonly Bar[] | null, now: Date = new Date()): RotationContext {
@@ -128,6 +164,10 @@ export function buildRotationContext(rot: Rotation, baseBars: readonly Bar[] | n
     asOf: nyDateOf(done[done.length - 1].t * 1000), baseClose, baseSma200,
     baseAboveSma200: baseSma200 == null ? null : baseClose >= baseSma200,
     baseBelowSmaStreak: belowStreak(baseCloses, rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct),
+    baseAboveSmaStreak: aboveStreak(baseCloses, rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct),
+    baseBrokeTrendSinceExit: rot.leg === 'base' && rot.ledger.length > 0
+      ? trendBrokeSince(baseCloses, done.map(b => nyDateOf(b.t * 1000)), rot.ledger[rot.ledger.length - 1].date, rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct, rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses)
+      : null,
     baseRsi: { daily: lastRsi(baseCloses), weekly: lastRsi(periodCloses(done, weekKey, now)), monthly: lastRsi(periodCloses(done, monthKey, now)) },
     baseVolPct, levVolPct, decay,
     expectedDragPctPerYear: baseVolPct != null ? expectedDragPctPerYear(multiple, baseVolPct) : null,

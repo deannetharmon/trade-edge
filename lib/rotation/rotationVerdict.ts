@@ -113,6 +113,22 @@ export function evaluateRotationVerdict(rot: Rotation, prices: RotationPrices, c
   }
 
   // 1x leg
+  // ROTATION-0008: the way back in. After the 1x has broken its trend (a stop, or a later break after a rally cash-out), return to the leveraged
+  // fund once the 1x closes back above its 200-day average, with the same buffer and closes in a row the stop uses. This one is not capped by
+  // the re-lever limit (that limit guards buying dips); the volatility limit still applies. Without it the rule never comes back after a stop.
+  const reentryOn = rot.trendReentry ?? ROTATION_GUARDRAIL_DEFAULTS.trendReentry;
+  const needUp = rot.confirmCloses ?? ROTATION_GUARDRAIL_DEFAULTS.confirmCloses;
+  if (reentryOn && ctx?.baseBrokeTrendSinceExit === true && (ctx.baseAboveSmaStreak ?? 0) >= needUp && prices.leveraged && prices.leveraged > 0) {
+    if (ctx.baseVolPct != null && ctx.baseVolPct > HIGH_BASE_VOL_PCT) {
+      return done('WAIT', `Wait: do not return to ${rot.leveraged} yet`, [`${rot.base} is back above its 200-day average, but its volatility is ${Math.round(ctx.baseVolPct)}% a year (the limit is ${HIGH_BASE_VOL_PCT}%). A leveraged fund loses much more to decay when it is this high.`], { ...adv, action: 'HOLD', buy: null });
+    }
+    const buyShares = Math.floor(value / prices.leveraged);
+    const advice: RotationAdvice = { ...adv, action: 'ROTATE_TO_LEVERAGED', cashOut: null, buy: buyShares ? { symbol: rot.leveraged, shares: buyShares } : null, headline: `Return ${rot.base} → ${rot.leveraged}: trend is back` };
+    return done('ROTATE_NOW', advice.headline, [
+      `${rot.base} broke its trend earlier and has now closed ${ctx.baseAboveSmaStreak! >= 5 ? '5 or more' : ctx.baseAboveSmaStreak} days in a row at least ${rot.stopBufferPct ?? ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct}% above its 200-day average of ${ctx.baseSma200?.toFixed(2)}. The rule says go back into ${rot.leveraged}.`,
+      `Sell all of ${rot.base} (about ${money(value)}) and buy about ${buyShares.toLocaleString('en-US')} ${rot.leveraged}.`,
+    ], advice);
+  }
   if (adv.action === 'ROTATE_TO_LEVERAGED') {
     const blockers: string[] = [];
     if (!ctx || ctx.baseSma200 == null || ctx.baseVolPct == null) blockers.push(`The dip rule is met, but ${rot.base}'s trend and volatility cannot be confirmed (not enough price history). It is not re-leveraging without them.`);

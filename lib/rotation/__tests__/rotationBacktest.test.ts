@@ -103,7 +103,7 @@ describe('stats', () => {
 describe('runBacktest', () => {
   const bt = runBacktest('QQQ', 'TQQQ', P)!;
   it('runs the four strategies, the 12-cell grid and the slices', () => {
-    expect(bt.runs.map(r => r.name)).toEqual(['Hold TQQQ', 'Hold QQQ', 'Trend switch', 'TradeEdge rule']);
+    expect(bt.runs.map(r => r.name)).toEqual(['Hold TQQQ', 'Hold QQQ', 'Trend switch', 'Rule without return', 'TradeEdge rule']);
     expect(bt.grid).toHaveLength(GRID_BUFFERS.length * GRID_CONFIRMS.length);
     expect(bt.slices).toHaveLength(2);
     expect(bt.years).toBeGreaterThan(2);
@@ -117,9 +117,32 @@ describe('runBacktest', () => {
     const app = bt.runs.find(r => r.name === 'TradeEdge rule')!;
     const stop = { signalDate: 'a', tradeDate: 'b', to: 'base' as const, reason: 'trend stop' };
     const never = backtestRead({ ...bt, runs: bt.runs.map(r => (r === app ? { ...r, trades: [stop], reentries: 0, rotations: 1 } : r)) }).join(' ');
-    expect(never).toContain('After a stop the rule never returned to TQQQ');
+    expect(never).toContain('never returned');
     const back = backtestRead({ ...bt, runs: bt.runs.map(r => (r === app ? { ...r, trades: [stop], reentries: 2, rotations: 3 } : r)) }).join(' ');
-    expect(back).toContain('returned to TQQQ 2 times after a stop');
+    expect(back).toContain('returned to TQQQ 2 times');
+  });
+  it('the rule goes back into the leveraged fund after the stop once the trend is back, and without the return it stays out', () => {
+    // 300 quiet days up, a 60-day fall of about 35%, then a smooth climb. The dip and rally rules are set out of reach, so only the trend can bring it back.
+    const rets: number[] = [];
+    for (let i = 0; i < 300; i += 1) rets.push(0.0006 + 0.0004 * Math.sin(i / 3));
+    for (let i = 0; i < 60; i += 1) rets.push(-0.0075);
+    for (let i = 0; i < 500; i += 1) rets.push(0.0022 + 0.0005 * Math.sin(i / 3));
+    const base: number[] = [100]; const lev: number[] = [50];
+    for (const r of rets) { base.push(base[base.length - 1] * (1 + r)); lev.push(lev[lev.length - 1] * (1 + 3 * r)); }
+    const q = { dates: weekdays(base.length), base, lev };
+    const b2 = runBacktest('QQQ', 'TQQQ', q, { ...DEFAULT_PARAMS, rallyPct: 1000, dipPct: 60 })!;
+    const withReturn = b2.runs.find(r => r.name === 'TradeEdge rule')!;
+    const without = b2.runs.find(r => r.name === 'Rule without return')!;
+    expect(withReturn.trades.some(x => x.reason.includes('stop'))).toBe(true);
+    expect(withReturn.trades.some(x => x.reason === 're-entry')).toBe(true);
+    expect(withReturn.reentries).toBeGreaterThan(0);
+    expect(without.trades.every(x => x.to === 'base')).toBe(true);
+    expect(withReturn.daysInLeveraged).toBeGreaterThan(without.daysInLeveraged);
+    expect(b2.read.join(' ')).toContain('Without the way back in');
+  });
+  it('says the grid shows nothing when every setting gave the same result', () => {
+    const same = bt.grid.map(g => ({ ...g, stats: { ...g.stats, finalValue: 4000 } }));
+    expect(backtestRead({ ...bt, grid: same }).join(' ')).toContain('Every setting gave the same result');
   });
   it('the read warns when nearby settings swing the result a lot', () => {
     const lines = backtestRead({ ...bt, grid: [{ bufferPct: 0, confirmCloses: 1, rotations: 1, stats: { ...bt.stats['TradeEdge rule'], finalValue: 5000 } }, { bufferPct: 3, confirmCloses: 3, rotations: 1, stats: { ...bt.stats['TradeEdge rule'], finalValue: 20000 } }] });

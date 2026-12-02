@@ -48,11 +48,13 @@ export interface Rotation {
   /** ROTATION-0004c: the trend stop needs the 1x to close this % under its 200-day average, for this many closes in a row. */
   stopBufferPct?: number;
   confirmCloses?: number;
+  /** ROTATION-0008: go back into the leveraged fund once the 1x has broken its trend and then closes back above the 200-day average (same buffer and closes). Missing means on. */
+  trendReentry?: boolean;
 }
 
 export const ROTATION_DEFAULTS = { baseAmount: 100_000, rallyPct: 30, dipPct: 10 } as const;
 /** Stop floor: exit the leveraged fund when it is this % below what you paid. Re-lever cap: per cash-out cycle. Trend stop: exit when the 1x closes below its 200-day average. */
-export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true, stopBufferPct: 2, confirmCloses: 2 } as const;
+export const ROTATION_GUARDRAIL_DEFAULTS = { stopFloorPct: 35, maxRelevers: 2, trendStop: true, stopBufferPct: 2, confirmCloses: 2, trendReentry: true } as const;
 
 const nyDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** YYYY-MM-DD on the New York (market) calendar, so a rotation made after 5pm Mountain is not dated tomorrow. */
@@ -204,7 +206,7 @@ export function applyRotation(rot: Rotation, done: LoggedRotation): Rotation {
   };
 }
 
-export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean; stopBufferPct?: number; confirmCloses?: number }
+export interface RotationRulesPatch { baseAmount: number; rallyPct: number; dipPct: number; stopFloorPct: number; maxRelevers: number; trendStop: boolean; stopBufferPct?: number; confirmCloses?: number; trendReentry?: boolean }
 
 /** Changes the rules of a tracked rotation. Returns null when any number is not usable. */
 export function updateRotationRules(rot: Rotation, p: RotationRulesPatch): Rotation | null {
@@ -215,6 +217,7 @@ export function updateRotationRules(rot: Rotation, p: RotationRulesPatch): Rotat
   return {
     ...rot, baseAmount: p.baseAmount, rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop,
     ...(p.stopBufferPct != null ? { stopBufferPct: p.stopBufferPct } : {}), ...(p.confirmCloses != null ? { confirmCloses: p.confirmCloses } : {}),
+    ...(p.trendReentry != null ? { trendReentry: p.trendReentry } : {}),
   };
 }
 
@@ -263,6 +266,7 @@ export function sanitizeRotations(input: unknown): Rotation[] {
       ...(num(r.stopFloorPct) != null && (r.stopFloorPct as number) > 0 && (r.stopFloorPct as number) < 100 ? { stopFloorPct: r.stopFloorPct as number } : {}),
       ...(Number.isInteger(r.maxRelevers) && (r.maxRelevers as number) >= 1 && (r.maxRelevers as number) <= 10 ? { maxRelevers: r.maxRelevers as number } : {}),
       ...(typeof r.trendStop === 'boolean' ? { trendStop: r.trendStop } : {}),
+      ...(typeof r.trendReentry === 'boolean' ? { trendReentry: r.trendReentry } : {}),
       ...(num(r.stopBufferPct) != null && (r.stopBufferPct as number) >= 0 && (r.stopBufferPct as number) < 20 ? { stopBufferPct: r.stopBufferPct as number } : {}),
       ...(Number.isInteger(r.confirmCloses) && (r.confirmCloses as number) >= 1 && (r.confirmCloses as number) <= 5 ? { confirmCloses: r.confirmCloses as number } : {}),
     });

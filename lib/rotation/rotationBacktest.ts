@@ -40,9 +40,11 @@ export interface StrategyParams {
   dipPct: number;
   maxRelevers: number;
   trendStop: boolean;
+  /** ROTATION-0008: return to the leveraged fund when the trend is back. Missing means on. */
+  trendReentry?: boolean;
   costPct: number;
 }
-export const DEFAULT_PARAMS: StrategyParams = { bufferPct: ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct, confirmCloses: ROTATION_GUARDRAIL_DEFAULTS.confirmCloses, stopFloorPct: ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct, rallyPct: 30, dipPct: 10, maxRelevers: ROTATION_GUARDRAIL_DEFAULTS.maxRelevers, trendStop: true, costPct: DEFAULT_COST_PCT };
+export const DEFAULT_PARAMS: StrategyParams = { bufferPct: ROTATION_GUARDRAIL_DEFAULTS.stopBufferPct, confirmCloses: ROTATION_GUARDRAIL_DEFAULTS.confirmCloses, stopFloorPct: ROTATION_GUARDRAIL_DEFAULTS.stopFloorPct, rallyPct: 30, dipPct: 10, maxRelevers: ROTATION_GUARDRAIL_DEFAULTS.maxRelevers, trendStop: true, trendReentry: true, costPct: DEFAULT_COST_PCT };
 
 export interface Trade { signalDate: string; tradeDate: string; to: 'base' | 'leveraged'; reason: string }
 export interface Run { name: string; equity: Equity; trades: Trade[]; rotations: number; daysInLeveraged: number; totalDays: number; cashTaken: number; reentries: number }
@@ -69,17 +71,27 @@ export function holdRun(name: string, pair: Pair, which: 'base' | 'lev', startId
 }
 
 /** The TradeEdge rule, replayed with the real verdict code, one rotation of START_CAPITAL that keeps its cost as the base. */
+/** How many closes in a row (up to 5) sit at least bufferPct ABOVE that day's average, at every index. */
+export function aboveStreakSeries(closes: readonly number[], avg: ReadonlyArray<number | null>, bufferPct: number): number[] {
+  const out: number[] = []; let s = 0;
+  for (let i = 0; i < closes.length; i += 1) { const a = avg[i]; s = a != null && closes[i] > a * (1 + bufferPct / 100) ? s + 1 : 0; out.push(Math.min(5, s)); }
+  return out;
+}
+
 export function appRuleRun(name: string, pair: Pair, p: StrategyParams): Run | null {
   const n = pair.dates.length;
   const avg = smaSeries(pair.base);
   const startIdx = avg.findIndex(a => a != null);
   if (startIdx < 0 || startIdx >= n - 2) return null;
   const streak = belowStreakSeries(pair.base, avg, p.bufferPct);
+  const up = aboveStreakSeries(pair.base, avg, p.bufferPct);
+  const brokeCum: number[] = []; { let c = 0; for (let i = 0; i < n; i += 1) { if (streak[i] >= p.confirmCloses) c += 1; brokeCum.push(c); } }
+  let exitIdx = -1;
   const cost = p.costPct / 100;
   const shares0 = (START_CAPITAL * (1 - cost)) / pair.lev[startIdx];
   let rot: Rotation = {
     ...createRotation({ base: 'BASE', leveraged: 'LEV', leg: 'leveraged', shares: shares0, entryPrice: pair.lev[startIdx], baseAmount: START_CAPITAL, date: pair.dates[startIdx] }),
-    rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop, stopBufferPct: p.bufferPct, confirmCloses: p.confirmCloses,
+    rallyPct: p.rallyPct, dipPct: p.dipPct, stopFloorPct: p.stopFloorPct, maxRelevers: p.maxRelevers, trendStop: p.trendStop, stopBufferPct: p.bufferPct, confirmCloses: p.confirmCloses, trendReentry: p.trendReentry ?? true,
   };
   let cashTaken = 0; let reentries = 0; let stoppedOnce = false; let daysInLev = 0;
   const trades: Trade[] = []; const value: number[] = []; const dates: string[] = [];
@@ -95,8 +107,9 @@ export function appRuleRun(name: string, pair: Pair, p: StrategyParams): Run | n
         rot = applyRotation(rot, { date: pair.dates[t], soldPrice: sellPx, boughtPrice: buyPx, boughtShares });
         cashTaken += keep;
         trades.push({ signalDate: pending.signalDate, tradeDate: pair.dates[t], to: pending.toBase ? 'base' : 'leveraged', reason: pending.reason });
+        if (pending.toBase) exitIdx = t;
         if (pending.toBase && pending.reason.includes('stop')) stoppedOnce = true;
-        if (!pending.toBase && stoppedOnce) reentries += 1;
+        if (!pending.toBase && (stoppedOnce || exitIdx >= 0)) reentries += 1;
       }
       pending = null;
     }
@@ -106,11 +119,12 @@ export function appRuleRun(name: string, pair: Pair, p: StrategyParams): Run | n
     if (t + 1 < n) {
       const a = avg[t];
       const ctx: RotationContext = {
-        asOf: pair.dates[t], baseClose: pair.base[t], baseSma200: a, baseAboveSma200: a == null ? null : pair.base[t] >= a, baseBelowSmaStreak: streak[t],
+        asOf: pair.dates[t], baseClose: pair.base[t], baseSma200: a, baseAboveSma200: a == null ? null : pair.base[t] >= a, baseBelowSmaStreak: streak[t], baseAboveSmaStreak: up[t],
+        baseBrokeTrendSinceExit: rot.leg === 'base' && exitIdx >= 0 ? brokeCum[t] - (brokeCum[Math.max(0, exitIdx - 6)] ?? 0) > 0 : null,
         baseRsi: { daily: null, weekly: null, monthly: null }, baseVolPct: volAt(pair.base, t), levVolPct: null, decay: null, expectedDragPctPerYear: null,
       };
       const v = evaluateRotationVerdict(rot, { base: pair.base[t], leveraged: pair.lev[t] }, ctx);
-      if (v.kind === 'ROTATE_NOW') pending = { keep: v.advice.cashOut ?? 0, toBase: rot.leg === 'leveraged', signalDate: pair.dates[t], reason: v.stop ? (v.headline.includes('floor') ? 'stop floor' : 'trend stop') : rot.leg === 'leveraged' ? 'rally' : 're-lever' };
+      if (v.kind === 'ROTATE_NOW') pending = { keep: v.advice.cashOut ?? 0, toBase: rot.leg === 'leveraged', signalDate: pair.dates[t], reason: v.stop ? (v.headline.includes('floor') ? 'stop floor' : 'trend stop') : rot.leg === 'leveraged' ? 'rally' : v.headline.startsWith('Return') ? 're-entry' : 're-lever' };
     }
   }
   return { name, equity: { dates, value }, trades, rotations: trades.length, daysInLeveraged: daysInLev, totalDays: value.length, cashTaken, reentries };
@@ -179,16 +193,19 @@ export function backtestRead(bt: Pick<Backtest, 'leveraged' | 'base' | 'runs' | 
   const app = bt.stats['TradeEdge rule']; const hold = bt.stats[`Hold ${bt.leveraged}`]; const sw = bt.stats['Trend switch'];
   const appRun = bt.runs.find(r => r.name === 'TradeEdge rule');
   if (app && hold) out.push(`The TradeEdge rule turned $10,000 into ${money(app.finalValue)} with a worst drop of ${Math.round(app.maxDrawdownPct)}%. Holding ${bt.leveraged} the whole time gave ${money(hold.finalValue)} with a worst drop of ${Math.round(hold.maxDrawdownPct)}%.`);
-  if (appRun && appRun.rotations >= 0) {
-    out.push(appRun.reentries === 0 && appRun.trades.some(x => x.reason.includes('stop'))
-      ? `After a stop the rule never returned to ${bt.leveraged} in this history: it only re-leverages after a dip while the 1x fund is above its 200-day average, which rarely happens after a stop. It spent ${Math.round((1 - appRun.daysInLeveraged / appRun.totalDays) * 100)}% of the time out of ${bt.leveraged}.`
-      : `The rule made ${appRun.rotations} rotation${appRun.rotations === 1 ? '' : 's'}, returned to ${bt.leveraged} ${appRun.reentries} time${appRun.reentries === 1 ? '' : 's'} after a stop, and spent ${Math.round((1 - appRun.daysInLeveraged / appRun.totalDays) * 100)}% of the time out of ${bt.leveraged}. It took ${money(appRun.cashTaken)} out as cash.`);
+  if (appRun) {
+    const outPct = Math.round((1 - appRun.daysInLeveraged / appRun.totalDays) * 100);
+    out.push(appRun.reentries === 0 && appRun.trades.length > 0
+      ? `The rule left ${bt.leveraged} and never returned in this history. It spent ${outPct}% of the time out of ${bt.leveraged}, so in practice it behaved like holding ${bt.base}.`
+      : `The rule made ${appRun.rotations} rotation${appRun.rotations === 1 ? '' : 's'}, returned to ${bt.leveraged} ${appRun.reentries} time${appRun.reentries === 1 ? '' : 's'}, and spent ${outPct}% of the time out of ${bt.leveraged}. It took ${money(appRun.cashTaken)} out as cash.`);
   }
+  const noReturn = bt.runs.find(r => r.name === 'Rule without return');
+  if (noReturn && app && bt.stats['Rule without return']) out.push(`Without the way back in, the same rule ended at ${money(bt.stats['Rule without return'].finalValue)} with ${noReturn.rotations} rotation${noReturn.rotations === 1 ? '' : 's'}.`);
   if (sw && app) out.push(`A plain trend switch (leave on the confirmed stop, return on the same confirmation) ended at ${money(sw.finalValue)} with a worst drop of ${Math.round(sw.maxDrawdownPct)}%.`);
   const finals = bt.grid.map(g => g.stats.finalValue);
   if (finals.length) {
     const lo = Math.min(...finals); const hi = Math.max(...finals);
-    out.push(hi / lo > 1.5 ? `Small changes to the buffer and closes-in-a-row move the result a lot (${money(lo)} to ${money(hi)}). Do not trust any single number here.` : `Across nearby buffer and closes-in-a-row settings the result stayed between ${money(lo)} and ${money(hi)}, so it is not tuned to one setting.`);
+    out.push(hi - lo < 1 ? `Every setting gave the same result, because the stop never came into play. This grid says nothing about the settings.` : hi / lo > 1.5 ? `Small changes to the buffer and closes-in-a-row move the result a lot (${money(lo)} to ${money(hi)}). Do not trust any single number here.` : `Across nearby buffer and closes-in-a-row settings the result stayed between ${money(lo)} and ${money(hi)}, so it is not tuned to one setting.`);
   }
   const bear = bt.slices.find(s => s.label.includes('2022'));
   if (bear?.stats['TradeEdge rule'] && bear.stats[`Hold ${bt.leveraged}`]) out.push(`In 2022 the rule returned ${pc(bear.stats['TradeEdge rule']!.totalReturnPct)} against ${pc(bear.stats[`Hold ${bt.leveraged}`]!.totalReturnPct)} for holding ${bt.leveraged}.`);
@@ -202,7 +219,8 @@ export function runBacktest(base: string, leveraged: string, pair: Pair, params:
   const app = appRuleRun('TradeEdge rule', pair, params);
   const sw = trendSwitchRun('Trend switch', pair, params.bufferPct, params.confirmCloses, params.costPct);
   if (!app || !sw) return null;
-  const runs = [holdRun(`Hold ${leveraged}`, pair, 'lev', startIdx, params.costPct), holdRun(`Hold ${base}`, pair, 'base', startIdx, params.costPct), sw, app];
+  const noReturn = appRuleRun('Rule without return', pair, { ...params, trendReentry: false });
+  const runs = [holdRun(`Hold ${leveraged}`, pair, 'lev', startIdx, params.costPct), holdRun(`Hold ${base}`, pair, 'base', startIdx, params.costPct), sw, ...(noReturn ? [noReturn] : []), app];
   const stats: Record<string, Stats> = {};
   for (const r of runs) { const s = statsFor(r.equity); if (s) stats[r.name] = s; }
   const last3 = (() => { const d = pair.dates[pair.dates.length - 1]; return `${Number(d.slice(0, 4)) - 3}${d.slice(4)}`; })();
