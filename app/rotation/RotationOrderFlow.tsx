@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePortfolioMode } from '@/components/portfolio-mode/PortfolioModeProvider';
 import { assertLiveContextReady } from '@/lib/portfolio-mode/guardrails';
 import { applyRotation, splitRotationAfterTrim, type Rotation } from '@/lib/rotation/rotationEngine';
+import { loadFloorStop } from '@/lib/rotation/rotationStop';
 import type { RotationVerdict } from '@/lib/rotation/rotationVerdict';
 import {
   buildRotationStockOrder, buyQuantityFromProceeds, isRegularMarketHours, limitThroughMarket, planRotationOrders, priceDrifted,
@@ -106,6 +107,7 @@ export function RotationOrderFlow({ rot, verdict, prices, ordersEnabled, onRecor
 
   const start = (mode: RotationOrderMode = 'all', fresh = false) => run(async () => {
     const blocked = gate(); if (blocked) { setError(blocked); return; }
+    if (loadFloorStop(rot.id)) { setError('A floor stop is placed on these shares. Cancel it in the Floor stop panel first, so the shares are free to sell.'); return; }
     const sellSymbol = rot.leg === 'leveraged' ? rot.leveraged : rot.base;
     const sellable = await deps.sellableShares(sellSymbol);
     let use = prices;

@@ -10,6 +10,9 @@ import { requireActiveBrokerAccount } from '@/lib/tastytrade/accountSelection';
 import { getBrokerPositionsRaw, getQuote, ttFetch } from '@/lib/scans/tastytrade-client';
 import { coveredSharesBySymbol, heldBySymbol } from './rotationCandidates';
 import { parseOrderStatus, type ParsedOrderStatus, type RotationStockOrder } from './rotationOrders';
+import type { RotationStopOrder } from './rotationStop';
+
+export type RotationBrokerOrder = RotationStockOrder | RotationStopOrder;
 
 export interface DryRunResult { ok: boolean; message: string; warnings: string[] }
 
@@ -17,8 +20,8 @@ export interface RotationBrokerDeps {
   /** Shares of `symbol` free to sell (owned minus covered-call commitments), or null when the account cannot be read. */
   sellableShares: (symbol: string) => Promise<number | null>;
   quote: (symbol: string) => Promise<number | null>;
-  dryRun: (order: RotationStockOrder) => Promise<DryRunResult>;
-  submit: (order: RotationStockOrder) => Promise<{ orderId: string }>;
+  dryRun: (order: RotationBrokerOrder) => Promise<DryRunResult>;
+  submit: (order: RotationBrokerOrder) => Promise<{ orderId: string }>;
   orderStatus: (orderId: string) => Promise<ParsedOrderStatus>;
   cancel: (orderId: string) => Promise<void>;
 }

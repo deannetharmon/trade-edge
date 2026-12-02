@@ -17,6 +17,7 @@ import { buildRotationContext, type Bar, type RotationContext } from '@/lib/rota
 import { evaluateRotationVerdict, type RotationVerdictKind } from '@/lib/rotation/rotationVerdict';
 import type { HoldVsRotate } from '@/lib/rotation/rotationScenarios';
 import { RotationOrderFlow } from './RotationOrderFlow';
+import { RotationFloorStop } from './RotationFloorStop';
 import { RotationOutlookSection } from './RotationOutlookPanel';
 import { RotationBacktestSection } from './RotationBacktestPanel';
 import { RotationDecisionPanel } from './RotationDecisionPanel';
@@ -242,6 +243,7 @@ function RotationCard({ rot, prices, held, ctx, ordersEnabled, onChange, onDelet
           <RotationBacktestSection rot={rot} />
         </>
       )}
+      <RotationFloorStop rot={rot} price={prices.leveraged} ordersEnabled={ordersEnabled} />
       <RotationOrderFlow rot={rot} verdict={verdict} prices={prices} ordersEnabled={ordersEnabled} onRecorded={onChange} request={request} />
       {sync && sync.status !== 'match' && (
         <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="rotation-sync">
