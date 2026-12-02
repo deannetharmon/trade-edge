@@ -23,12 +23,12 @@ describe('ROTATION-0009 decision panel', () => {
 
   it('shows the loss line and three choices with the numbers that matter, none highlighted', async () => {
     render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
-    expect(screen.getByTestId('rotation-decision-loss')).toHaveTextContent('You are down 34.13% ($5,375) on TQQQ. Selling it locks that loss in.');
+    expect(screen.getByTestId('rotation-decision-loss')).toHaveTextContent('You are down 34.1% ($5,375) on TQQQ. Selling it locks that loss in.');
     const all = screen.getByTestId('rotation-choice-sell-all'); const half = screen.getByTestId('rotation-choice-sell-half'); const hold = screen.getByTestId('rotation-choice-hold');
     expect(all).toHaveTextContent('Sell 200 TQQQ, buy about 15 QQQ');
     expect(half).toHaveTextContent('Sell 100 TQQQ'); expect(half).toHaveTextContent('keep 100 TQQQ');
     expect(hold).toHaveTextContent('Hold TQQQ, floor stays');
-    expect(hold).toHaveTextContent('Your floor sells it at $51.19, 1.32% from today');
+    expect(hold).toHaveTextContent('Floor sells at $51.19 (1.3% below today)');
     // dollars at -10% / +10%: hold is the 3x move, but the floor sells at $51.19 (x 200) and the money then follows the 1x fund, rotate the 1x move, half is in between
     expect(hold).toHaveTextContent('$9,255'); expect(hold).not.toHaveTextContent('$7,262'); expect(hold).toHaveTextContent('$13,488');
     expect(all).toHaveTextContent('$9,338'); expect(all).toHaveTextContent('$11,413');
@@ -37,10 +37,10 @@ describe('ROTATION-0009 decision panel', () => {
     // the chance of being back at cost fills in once the history loads; the 3x fund has the better chance, half sits between
     await waitFor(() => expect(within(hold).queryByText('…')).toBeNull());
     const pct = (el: HTMLElement) => { const t = el.querySelectorAll('td')[3].textContent ?? ''; return t.startsWith('<') ? 0 : parseInt(t, 10); };
-    await waitFor(() => expect(hold).toHaveTextContent('The floor sells you in about'));
+    await waitFor(() => expect(hold).toHaveTextContent('Floor sells at $51.19'));
     expect(screen.getByTestId('rotation-decision')).toHaveTextContent(/Decay: about \d+% a year/);
     expect(screen.getByTestId('rotation-decision')).toHaveTextContent('in the chances, not the dollar columns');
-    const sold = Number((hold.textContent ?? '').match(/sells you in about (\d+)%/)?.[1]);
+    const sold = Number((screen.getByTestId('rotation-plain-lead').textContent ?? '').match(/sells you out in about (\d+)%/)?.[1]);
     expect(sold).toBeGreaterThan(80); // a floor 1.3% away sells almost every path within six months
     const h = pct(hold); const m = pct(half); const a = pct(all);
     expect(h).toBeLessThan(10); expect(m).toBeLessThan(10); expect(a).toBeLessThan(10);
@@ -50,11 +50,11 @@ describe('ROTATION-0009 decision panel', () => {
     render(<RotationDecisionPanel rot={rot} prices={prices} verdict={verdict} fetchBars={async () => bars()} now={() => NOW} />);
     const box = screen.getByTestId('rotation-plain');
     expect(box).toHaveTextContent('WHAT THIS MEANS');
-    expect(box).toHaveTextContent('QQQ has been under its 200-day average (its long-term trend line)');
+    expect(box).toHaveTextContent('QQQ is under its 200-day trend line');
     expect(box).toHaveTextContent('not a forecast');
     expect(screen.getByTestId('rotation-howto')).toHaveTextContent('what your $10,375 becomes if you pick it');
     await waitFor(() => expect(screen.getByTestId('rotation-plain')).toHaveTextContent('your floor sells you out in about'));
-    expect(screen.getByTestId('rotation-plain-lead')).toHaveTextContent('Next 6 months');
+    expect(screen.getByTestId('rotation-plain-lead')).toHaveTextContent('for 6 months');
     expect(screen.getByTestId('rotation-plain-lead')).not.toHaveTextContent('has to rise about'); // 0019: the working is under More
     expect(screen.getByTestId('rotation-plain-more')).toHaveTextContent('has to rise about');
     expect((screen.getByTestId('rotation-plain-more') as HTMLDetailsElement).open).toBe(false);

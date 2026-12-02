@@ -84,7 +84,7 @@ function BacktestBody({ bt }: { bt: Backtest }) {
           <ul className="mt-1 list-disc space-y-1 pl-5 text-white/80">{bt.readMore.map(l => <li key={l}>{l}</li>)}</ul>
         </details>
       )}
-      <p className="text-white/40">Not a forecast and not advice. Cash taken out sits idle and counts in the total. Taxes and dividends are not included. This history has only a few market regimes, and a rule that helped in it can hurt in another.</p>
+      <p className="text-white/40">Not a forecast and not advice. Cash taken out sits idle and counts in the total. Taxes and dividends are not included.</p>
     </div>
   );
 }

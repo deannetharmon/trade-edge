@@ -378,6 +378,10 @@ export default function RotationPage() {
   const previewCards = judged.filter(j => j.trial && !j.checking && j.verdict);
   const pending = judged.filter(j => !(j.trial && !j.checking && j.verdict));
   // ROTATION-0004d: stops that fire together are one signal (the whole market under its 200-day line), not separate decisions.
+  const pausedStopNames = [
+    ...rotations.filter(r => (coveredMap[currentSymbol(r)] ?? 0) > 0 && evaluateRotationVerdict(r, { base: quotes[r.base] ?? null, leveraged: quotes[r.leveraged] ?? null }, contextFor(r)).stop).map(r => r.leveraged),
+    ...candidates.filter(c => c.leg === 'leveraged' && c.coveredShares > 0 && judgeCandidate(c).verdict?.stop).map(c => c.heldSymbol),
+  ];
   const stopNames = [
     // a position with a covered call open is paused, not a stop to act on
     ...rotations.filter(r => (coveredMap[currentSymbol(r)] ?? 0) === 0 && evaluateRotationVerdict(r, { base: quotes[r.base] ?? null, leveraged: quotes[r.leveraged] ?? null }, contextFor(r)).stop).map(r => r.leveraged),
@@ -390,11 +394,11 @@ export default function RotationPage() {
       <main className="mx-auto max-w-5xl space-y-4 p-6">
         <div>
           <h1 className="text-xl font-bold">Leverage Rotation</h1>
-          <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the leveraged fund (2x or 3x) on the way up; after a rally, rotate into the 1x fund and take everything above the base out as cash. After a dip, rotate back into the leveraged fund. This page tells you when the rule says to rotate. When you switch orders on below, it can send the sell and the buy to your broker, one step at a time, only when you confirm each one. Otherwise it only records what you did.</p>
+          <p className="mt-1 text-sm text-white/70">Keep your base amount in. Own the leveraged fund on the way up; after a rally, rotate into the 1x fund and take the rest out as cash; after a dip, rotate back. Orders go to your broker only if you switch them on below, and only when you confirm each step. Otherwise this page just records what you did.</p>
           <label className="mt-2 flex items-start gap-2 text-xs text-white/70"><input type="checkbox" aria-label="Allow orders" className="mt-0.5" checked={ordersEnabled} onChange={e => setOrdersEnabled(e.target.checked)} /><span>Allow this page to send orders to my broker (this browser only; off by default; LIVE mode and market hours only). Try a tiny rotation first, for example 1 share.</span></label>
         </div>
         {positionsError && <p role="alert" className="text-xs text-amber-400">{positionsError}</p>}
-        {stopNames.length >= 2 && <p role="status" data-testid="rotation-stops-together" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{stopNames.length} of your leveraged holdings ({stopNames.join(', ')}) have a sell signal today. These are mostly one signal: the market is trading under its long-term trend. Rotating all of them is one bet on direction, not {stopNames.length} separate decisions, so decide on the group, and size each move to what you can live with if the market bounces.</p>}
+        {stopNames.length >= 2 && <p role="status" data-testid="rotation-stops-together" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">{stopNames.join(', ')} have a sell signal{pausedStopNames.length ? ` (${pausedStopNames.join(', ')} paused)` : ''}. Mostly one bet: the market is under its trend. Decide on the group.</p>}
         {pending.length > 0 && (
           <section className="rounded-xl border border-emerald-500/30 bg-white/5 p-4" data-testid="rotation-candidates">
             <h2 className="mb-1 text-sm font-bold tracking-wide text-white">HOLDINGS THE PAGE CANNOT JUDGE YET</h2>

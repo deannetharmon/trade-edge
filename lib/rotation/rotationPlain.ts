@@ -42,25 +42,26 @@ const pct = (p: number) => (p < 0.005 ? 'under 1%' : `${Math.round(p * 100)}%`);
 export function plainSections(i: PlainInput): { lead: string[]; more: string[] } {
   const lead: string[] = []; const more: string[] = [];
   if ((i.pausedShares ?? 0) > 0) lead.push(`Paused: ${i.pausedShares!.toLocaleString('en-US')} of these shares are covered by short calls, so nothing can be sold until the calls are closed or rolled. What follows is what your rules say once they are.`);
-  const trend = `${i.base} has been under its 200-day average (its long-term trend line) for several days in a row`;
-  const limit = `${i.leveraged} is more than ${i.stopFloorPct}% under what you paid, which is your loss limit`;
-  if (i.stopKind === 'both') lead.push(`Both of your sell rules fired. ${trend[0].toUpperCase()}${trend.slice(1)}, and ${limit}.`);
-  else if (i.stopKind === 'trend') lead.push(`${trend[0].toUpperCase()}${trend.slice(1)}. Your trend rule says leave ${i.leveraged}, because a ${i.multiple}× fund does worst in a downtrend.`);
-  else if (i.stopKind === 'floor') lead.push(`${limit[0].toUpperCase()}${limit.slice(1)}, so your rules say sell.`);
-  else lead.push(`Neither of your sell rules has fired, so your rules do not say sell. The choices below show what each would mean for you.`);
+  const trend = `${i.base} is under its 200-day trend line`;
+  const limit = `${i.leveraged} is more than ${i.stopFloorPct}% under what you paid (your loss limit)`;
+  if (i.stopKind === 'both') lead.push(`Both sell rules fired: ${trend}, and ${limit}.`);
+  else if (i.stopKind === 'trend') lead.push(`${trend[0].toUpperCase()}${trend.slice(1)}. Your rule says sell ${i.leveraged}.`);
+  else if (i.stopKind === 'floor') lead.push(`${limit[0].toUpperCase()}${limit.slice(1)}. Your rule says sell.`);
+  else lead.push(`Neither sell rule has fired. The choices below show what each would mean.`);
 
   if (i.odds) {
     const o = i.odds;
-    const head = `Next 6 months, if ${i.base} goes nowhere on average.`;
-    if (i.down && i.floorIn) lead.push(`${head} Hold ${i.leveraged}: about ${pct(o.hold)} to get back to ${money(i.paid)} (your floor sells you out in about ${pct(o.holdStopped)} of cases). Sell to ${i.base}: about ${pct(o.sellAll)} to get back.`);
-    else if (i.down) lead.push(`${head} Hold ${i.leveraged}: about ${pct(o.hold)} to get back to ${money(i.paid)}${i.risk ? `, about ${pct(i.risk.holdDown25)} to lose another 25% or more` : ''}. Sell to ${i.base}: about ${pct(o.sellAll)} to get back${i.risk ? `, about ${pct(i.risk.rotateDown25)} to lose another 25% or more` : ''}.`);
-    else lead.push(`${head} Hold ${i.leveraged}: about ${pct(o.hold)} to finish above today's value. Sell to ${i.base}: about ${pct(o.sellAll)}.`);
+    const h = `Hold ${i.leveraged} for 6 months, if ${i.base} goes nowhere:`;
+    const s = `Sell to ${i.base}:`;
+    if (i.down && i.floorIn) { lead.push(`${h} about ${pct(o.hold)} to get back to ${money(i.paid)} (your floor sells you out in about ${pct(o.holdStopped)} of cases).`); lead.push(`${s} about ${pct(o.sellAll)} to get back.`); }
+    else if (i.down) { lead.push(`${h} about ${pct(o.hold)} to get back to ${money(i.paid)}${i.risk ? `, about ${pct(i.risk.holdDown25)} to lose another 25% or more` : ''}.`); lead.push(`${s} about ${pct(o.sellAll)} to get back${i.risk ? `, about ${pct(i.risk.rotateDown25)} to lose another 25% or more` : ''}.`); }
+    else { lead.push(`${h} about ${pct(o.hold)} to finish above today's value.`); lead.push(`${s} about ${pct(o.sellAll)}.`); }
   }
-  if (i.history && i.history.n > 0) lead.push(`In ${i.history.n} past stop${i.history.n === 1 ? '' : 's'} on ${i.base}, it was higher 6 months later in ${i.history.higher}. ${i.history.n < 10 ? 'That is a small sample' : 'Past stops often overlap in time'}, so treat it as a hint, not a rule.`);
-  lead.push(`This is math and history, not a forecast. No one knows where ${i.base} goes next.`);
+  if (i.history && i.history.n > 0) lead.push(`Past stops on ${i.base}: higher 6 months later in ${i.history.higher} of ${i.history.n}.${i.history.n < 10 ? ' Small sample.' : ''}`);
+  lead.push(`Math and history, not a forecast.`);
 
   if ((i.stopKind === 'floor' || i.stopKind === 'both') && !i.floorIn && i.down) more.push(`Your loss limit is measured from what you paid, so a position that was already down when you started tracking it triggers right away. On its own, that does not mean something just broke${i.stopKind === 'both' ? '; the trend rule is the live signal' : ''}.`);
-  if (i.floorIn && i.floorDistancePct > 0) more.push(`Your loss limit is $${i.floorPrice.toFixed(2)} for ${i.leveraged}, ${i.floorDistancePct}% under today's price. If it keeps falling to there, the floor sells it too.`);
+  if (i.floorIn && i.floorDistancePct > 0) more.push(`Your loss limit is $${i.floorPrice.toFixed(2)} for ${i.leveraged}, ${Math.round(i.floorDistancePct * 10) / 10}% under today's price. If it keeps falling to there, the floor sells it too.`);
   if (i.down && i.needBasePctHold > 0) more.push(`To get back to your ${money(i.paid)}, ${i.base} has to rise about ${r1(i.needBasePctHold)}% if you hold ${i.leveraged}, but about ${r1(i.needBasePctRotate)}% if you sell to ${i.base}. Selling makes the recovery roughly ${i.multiple}× slower.`);
   if (i.hasHalf) more.push(`Selling half is the in-between: less risk than holding, and some chance to recover kept.`);
   return { lead, more };

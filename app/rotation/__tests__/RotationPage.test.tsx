@@ -121,8 +121,8 @@ describe('ROTATION-0002 page', () => {
     positions = [eq('SOXL', 100, 50), eq('NVDL', 100, 60)]; // both far under the 35% floor at today\'s prices
     render(<RotationPage />);
     const note = await screen.findByTestId('rotation-stops-together');
-    expect(note).toHaveTextContent('2 of your leveraged holdings');
-    expect(note).toHaveTextContent('one signal');
+    expect(note).toHaveTextContent('have a sell signal');
+    expect(note).toHaveTextContent('Mostly one bet');
   });
 
   it('0004d: before the floor it still shows the hard line price', async () => {

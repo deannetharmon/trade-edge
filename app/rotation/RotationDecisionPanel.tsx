@@ -92,19 +92,19 @@ export function RotationDecisionPanel({ rot, prices, verdict, fetchBars = fetchR
   const rows: Array<{ id: string; title: string; what: string; m: number; p: number; chance: number | null }> = [
     { id: 'sell-all', title: 'Sell all', what: `Sell ${rot.shares.toLocaleString('en-US')} ${lev}, buy ${buyText(buyAll)}`, m: m10.rotateValue, p: p10.rotateValue, chance: odds?.sellAll ?? null },
     ...(half.sellShares > 0 ? [{ id: 'sell-half', title: 'Sell half', what: `Sell ${half.sellShares.toLocaleString('en-US')} ${lev}, buy ${buyText(buyHalf)}, keep ${half.keepShares.toLocaleString('en-US')} ${lev}`, m: (capped(m10.holdValue, 0.9) + m10.rotateValue) / 2, p: (p10.holdValue + p10.rotateValue) / 2, chance: odds?.sellHalf ?? null }] : []),
-    { id: 'hold', title: floorIn ? `Hold ${lev}, floor stays` : `Hold ${lev}, against your rule`, what: floorIn ? `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. Your floor sells it at $${sc.floorPrice.toFixed(2)}, ${sc.floorDistancePct}% from today${odds ? `. The floor sells you in about ${pctText(odds.holdStopped)} of cases over 6 months` : ''}` : `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. It is already past your $${sc.floorPrice.toFixed(2)} floor, so your rule says sell`, m: capped(m10.holdValue, 0.9), p: p10.holdValue, chance: odds?.hold ?? null },
+    { id: 'hold', title: floorIn ? `Hold ${lev}, floor stays` : `Hold ${lev}, against your rule`, what: floorIn ? `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. Floor sells at $${sc.floorPrice.toFixed(2)} (${Math.round(sc.floorDistancePct * 10) / 10}% below today)` : `Keep ${rot.shares.toLocaleString('en-US')} ${lev}. It is already past your $${sc.floorPrice.toFixed(2)} floor, so your rule says sell`, m: capped(m10.holdValue, 0.9), p: p10.holdValue, chance: odds?.hold ?? null },
   ];
 
   return (
     <div className="mt-3 rounded border border-white/10 bg-black/20 p-3 text-xs text-white/70" data-testid="rotation-decision">
       {down
-        ? <p className="text-sm text-amber-200" data-testid="rotation-decision-loss">You are down {sc.lossPct}% ({money(sc.paid - sc.value)}) on {lev}. Selling it locks that loss in.</p>
+        ? <p className="text-sm text-amber-200" data-testid="rotation-decision-loss">You are down {Math.round(sc.lossPct * 10) / 10}% ({money(sc.paid - sc.value)}) on {lev}. Selling it locks that loss in.</p>
         : <p className="text-sm text-white/80">You are ahead on {lev} ({money(sc.value - sc.paid)} over what you paid).</p>}
       <div className="mt-2 rounded border border-sky-400/30 bg-sky-500/5 p-3 text-sm text-white/85" data-testid="rotation-plain">
         <div className="mb-1 text-xs font-semibold tracking-wide text-sky-200">WHAT THIS MEANS</div>
         <ul className="list-disc space-y-1 pl-5" data-testid="rotation-plain-lead">{plain.lead.map(l => <li key={l}>{l}</li>)}</ul>
         <details className="mt-2 text-xs text-white/70" data-testid="rotation-plain-more">
-          <summary className="cursor-pointer">More: how far it has to rise, where the floor is, what the words mean</summary>
+          <summary className="cursor-pointer">More detail</summary>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-white/80">{plain.more.map(l => <li key={l}>{l}</li>)}</ul>
           <RotationGlossary />
         </details>

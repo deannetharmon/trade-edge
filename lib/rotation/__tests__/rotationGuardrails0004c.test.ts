@@ -19,10 +19,8 @@ describe('0004c: a stop on a losing position', () => {
     expect(v).toMatchObject({ kind: 'ROTATE_NOW', stop: true, lossLock: true, effectiveBase: 10556 });
     expect(v.headline).toBe("Sell TQQQ, buy QQQ: QQQ's trend broke");
     expect(v.realizedLoss).toBe(5194);
-    expect(v.reasons.join(' ')).toContain('loss of $5,194');
-    expect(v.reasons.join(' ')).toContain('Sell 200 TQQQ');
     expect(v.reasons.join(' ')).not.toContain('hold vs rotate below'); // 0018: that panel was removed in 0017
-    expect(v.reasons.join(' ')).toContain('The choices above show what each one costs you');
+    expect(v.reasons.join(' ')).not.toContain('The choices above'); // 0020: the card already says it
     expect(v.advice.cashOut).toBe(0);
   });
   it('one close under the line is not yet a stop: it is Getting close and says how many closes so far', () => {
