@@ -112,3 +112,14 @@ export function describeAssignedCost(e: StockEntry, costAfterPremium: number | n
   if (!(prem >= 0.01)) return '';
   return ` · Prem $${prem.toFixed(2)} · Cost $${costAfterPremium.toFixed(2)}`;
 }
+
+/**
+ * CC-COST-0002: the result against the real cost after put premium, for the stock card's extra line.
+ * Null unless value, cost and shares are all usable. Display only; the broker's own P/L (and the totals that add up to it) stay as they are.
+ */
+export function afterPremiumResult(value: number | null, costPerShare: number | null, shares: number): { pnl: number; pct: number } | null {
+  if (value === null || costPerShare === null || !(costPerShare > 0) || !(shares > 0) || !Number.isFinite(value)) return null;
+  const cost = costPerShare * shares;
+  const pnl = Math.round((value - cost) * 100) / 100;
+  return { pnl, pct: ((value - cost) / cost) * 100 };
+}

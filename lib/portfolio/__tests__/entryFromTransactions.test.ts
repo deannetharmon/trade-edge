@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveStockEntry, describeStockEntry, describeAssignedCost } from '../entryFromTransactions';
+import { deriveStockEntry, describeStockEntry, describeAssignedCost, afterPremiumResult } from '../entryFromTransactions';
 
 const equity = (over: Record<string, any>) => ({ 'instrument-type': 'Equity', 'transaction-type': 'Receive Deliver', symbol: 'METU', quantity: 100, price: 27, 'transaction-sub-type': 'Buy to Open', 'executed-at': '2026-11-14T15:00:00Z', ...over });
 const putAssignment = { 'instrument-type': 'Equity Option', 'transaction-type': 'Receive Deliver', 'transaction-sub-type': 'Assignment', symbol: 'METU  261114P00027000', quantity: 1, 'executed-at': '2026-11-14T15:00:00Z' };
@@ -54,5 +54,19 @@ describe('describeAssignedCost (CC-COST-0001)', () => {
   });
   it('shows nothing for shares bought outright', () => {
     expect(describeAssignedCost(bought(), 26.93)).toBe('');
+  });
+});
+
+describe('afterPremiumResult (CC-COST-0002)', () => {
+  it('METU: worth $2,287.50 against $26.94 a share on 100 shares is -$406.50 (-15.1%)', () => {
+    const r = afterPremiumResult(2287.5, 26.94, 100)!;
+    expect(r.pnl).toBe(-406.5);
+    expect(r.pct.toFixed(1)).toBe('-15.1');
+  });
+  it('is null without a usable value, cost or share count', () => {
+    expect(afterPremiumResult(null, 26.94, 100)).toBeNull();
+    expect(afterPremiumResult(2287.5, null, 100)).toBeNull();
+    expect(afterPremiumResult(2287.5, 0, 100)).toBeNull();
+    expect(afterPremiumResult(2287.5, 26.94, 0)).toBeNull();
   });
 });

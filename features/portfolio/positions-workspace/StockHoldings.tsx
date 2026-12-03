@@ -19,7 +19,7 @@ import { IntentSelectControl } from './IntentSelect';
 import { CcBasisEditor } from './CcBasisEditor';
 import { CcStockTiming } from './CcStockTiming';
 import { useStockEntryFromHistory } from './useStockEntryFromHistory';
-import { describeStockEntry, describeAssignedCost } from '@/lib/portfolio/entryFromTransactions';
+import { describeStockEntry, describeAssignedCost, afterPremiumResult } from '@/lib/portfolio/entryFromTransactions';
 import { resolveCcBasis, normalizeCcBasisSymbol } from '@/lib/ccBasis/ccBasisSettings';
 import { useCcBasisSettings } from '@/features/screener/useCcBasisSettings';
 import { useCcAdjustedBasis } from '@/features/screener/useCcAdjustedBasis';
@@ -221,6 +221,7 @@ function StockCard({ row, th, chart, intentControl, earnings, savedNote, onSaveN
   const costAfterPremium = useCcAdjustedBasis(row.symbol, row.direction === 'Long' ? Math.abs(row.shares) : null, row.basisComplete ? row.avgCost : null);
   const resolvedCost = resolveCcBasis(costSettings, normalizeCcBasisSymbol(row.symbol) ?? row.symbol, null, costAfterPremium);
   const assignedCost = derivedEntry && resolvedCost.source === 'adjusted' ? describeAssignedCost(derivedEntry, resolvedCost.basis) : '';
+  const afterPremium = assignedCost && row.direction === 'Long' ? afterPremiumResult(row.value, resolvedCost.basis, Math.abs(row.shares)) : null;
   const { chip: rsiChip, atEntry, asOf: rsiAsOf } = rsiView(row, rsi, cutoff, effectiveEntryDate);
   const rsiArrow = rsi ? RSI_ARROW[rsi.direction] : null;
   const priceMove = row.basisComplete && row.avgCost != null && row.price != null && row.avgCost > 0
@@ -245,6 +246,9 @@ function StockCard({ row, th, chart, intentControl, earnings, savedNote, onSaveN
           <span className={`block text-[11px] ${row.pnl == null ? 'text-amber-300' : th.textFaint}`}>{row.pnl != null ? (row.pnlPct != null ? `${row.pnlPct >= 0 ? '+' : ''}${row.pnlPct.toFixed(1)}% vs cost` : 'unrealized') : !row.basisComplete ? 'needs a complete cost basis' : 'price unavailable'}</span>
           {row.costBasis != null && row.value != null && (
             <span data-testid={`stock-paid-${row.key}`} className="mt-1 block text-[11px] text-white/70">Paid <b className="text-white">{money(row.costBasis)}</b> → worth <b className="text-white">{money(row.value)}</b> now</span>
+          )}
+          {afterPremium && (
+            <span data-testid={`stock-after-premium-${row.key}`} className="mt-0.5 block text-[11px] text-white/70">After put premium: <b className={afterPremium.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>{signedMoney(afterPremium.pnl)} ({afterPremium.pct >= 0 ? '+' : ''}{afterPremium.pct.toFixed(1)}%)</b></span>
           )}
         </div>
       </div>
