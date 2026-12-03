@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveStockEntry, describeStockEntry } from '../entryFromTransactions';
+import { deriveStockEntry, describeStockEntry, describeAssignedCost } from '../entryFromTransactions';
 
 const equity = (over: Record<string, any>) => ({ 'instrument-type': 'Equity', 'transaction-type': 'Receive Deliver', symbol: 'METU', quantity: 100, price: 27, 'transaction-sub-type': 'Buy to Open', 'executed-at': '2026-11-14T15:00:00Z', ...over });
 const putAssignment = { 'instrument-type': 'Equity Option', 'transaction-type': 'Receive Deliver', 'transaction-sub-type': 'Assignment', symbol: 'METU  261114P00027000', quantity: 1, 'executed-at': '2026-11-14T15:00:00Z' };
@@ -37,5 +37,22 @@ describe('deriveStockEntry', () => {
   it('returns null when the history cannot explain the shares held', () => {
     expect(deriveStockEntry({ transactions: [equity({})], symbol: 'METU', sharesOwned: 300 })).toBeNull();
     expect(deriveStockEntry({ transactions: [], symbol: 'METU', sharesOwned: 100 })).toBeNull();
+  });
+});
+
+describe('describeAssignedCost (CC-COST-0001)', () => {
+  const assigned = () => deriveStockEntry({ transactions: [{ ...putAssignment, symbol: 'METU  261114P00028500' }, equity({ price: 28.5 })], symbol: 'METU', sharesOwned: 100 })!;
+  const bought = () => deriveStockEntry({ transactions: [equity({ 'transaction-type': 'Trade', price: 28.5 })], symbol: 'METU', sharesOwned: 100 })!;
+
+  it('shows the premium and the real cost after one assignment', () => {
+    expect(describeAssignedCost(assigned(), 26.93)).toBe(' · Prem $1.57 · Cost $26.93');
+  });
+  it('shows nothing when the cost after premium is unknown or not lower than the price', () => {
+    expect(describeAssignedCost(assigned(), null)).toBe('');
+    expect(describeAssignedCost(assigned(), 28.5)).toBe('');
+    expect(describeAssignedCost(assigned(), 0)).toBe('');
+  });
+  it('shows nothing for shares bought outright', () => {
+    expect(describeAssignedCost(bought(), 26.93)).toBe('');
   });
 });

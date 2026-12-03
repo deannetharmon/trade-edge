@@ -19,7 +19,10 @@ import { IntentSelectControl } from './IntentSelect';
 import { CcBasisEditor } from './CcBasisEditor';
 import { CcStockTiming } from './CcStockTiming';
 import { useStockEntryFromHistory } from './useStockEntryFromHistory';
-import { describeStockEntry } from '@/lib/portfolio/entryFromTransactions';
+import { describeStockEntry, describeAssignedCost } from '@/lib/portfolio/entryFromTransactions';
+import { resolveCcBasis, normalizeCcBasisSymbol } from '@/lib/ccBasis/ccBasisSettings';
+import { useCcBasisSettings } from '@/features/screener/useCcBasisSettings';
+import { useCcAdjustedBasis } from '@/features/screener/useCcAdjustedBasis';
 import { CommittedCallsLine } from '@/features/screener/components/CommittedCallsLine';
 import { marketMetricsPath, parseMarketMetricsEarnings, type StockEarnings } from './model/stockEarnings';
 import { nextEarningsLine } from './model/nextEarnings';
@@ -213,6 +216,11 @@ function StockCard({ row, th, chart, intentControl, earnings, savedNote, onSaveN
   // STOCK-ENTRY-0001: with no date typed by the user, use the broker's own assignment or buy date.
   const derivedEntry = useStockEntryFromHistory(row.symbol, row.direction === 'Long' ? Math.abs(row.shares) : null);
   const effectiveEntryDate = entryDate ?? derivedEntry?.latest.day ?? null;
+  // CC-COST-0001: after a put assignment, show the premium and the real cost next to the broker's strike price.
+  const { settings: costSettings } = useCcBasisSettings();
+  const costAfterPremium = useCcAdjustedBasis(row.symbol, row.direction === 'Long' ? Math.abs(row.shares) : null, row.basisComplete ? row.avgCost : null);
+  const resolvedCost = resolveCcBasis(costSettings, normalizeCcBasisSymbol(row.symbol) ?? row.symbol, null, costAfterPremium);
+  const assignedCost = derivedEntry && resolvedCost.source === 'adjusted' ? describeAssignedCost(derivedEntry, resolvedCost.basis) : '';
   const { chip: rsiChip, atEntry, asOf: rsiAsOf } = rsiView(row, rsi, cutoff, effectiveEntryDate);
   const rsiArrow = rsi ? RSI_ARROW[rsi.direction] : null;
   const priceMove = row.basisComplete && row.avgCost != null && row.price != null && row.avgCost > 0
@@ -230,7 +238,7 @@ function StockCard({ row, th, chart, intentControl, earnings, savedNote, onSaveN
       <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
         <div className="min-w-0">
           <h3 className="flex flex-wrap items-center gap-2 text-base font-bold text-white">{row.symbol}<span className="rounded border border-amber-300/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">STOCK</span>{chart}</h3>
-          <p className={`mt-0.5 text-xs ${th.textFaint}`}>{Math.abs(row.shares)} sh · {row.direction.toLowerCase()}{row.price != null ? ` · ${money(row.price)}` : ''}{row.sharesNote ? ` · ${row.sharesNote}` : ''}{derivedEntry ? ` · ${describeStockEntry(derivedEntry)}` : ''}</p>
+          <p className={`mt-0.5 text-xs ${th.textFaint}`}>{Math.abs(row.shares)} sh · {row.direction.toLowerCase()}{row.price != null ? ` · ${money(row.price)}` : ''}{row.sharesNote ? ` · ${row.sharesNote}` : ''}{derivedEntry ? ` · ${describeStockEntry(derivedEntry)}${assignedCost}` : ''}</p>
         </div>
         <div className="text-right">
           <b className={`block text-xl ${pnlTone}`}>{row.pnl != null ? signedMoney(Math.round(row.pnl * 100) / 100) : 'Unavailable'}</b>

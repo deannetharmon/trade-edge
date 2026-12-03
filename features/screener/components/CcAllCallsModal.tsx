@@ -129,9 +129,10 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
 
   const basisInfo = result.ccBasis ?? null;
   const base = basisInfo?.basis ?? null;
-  const typed = basisInfo?.source === 'typed';
+  // CC-COST-0001: a typed basis or a cost proven after put premium wins over the broker's lot price, same as the order dialog.
+  const typed = basisInfo?.source === 'typed' || basisInfo?.source === 'adjusted';
   const lotFloor = lots && lots.length > 0 ? Math.max(...lots.map(l => l.price)) : null;
-  // Same rule as the order dialog: the highest lot wins unless the trader typed a basis.
+  // Same rule as the order dialog: the highest lot wins unless the trader typed a basis or the cost after put premium is proven.
   const floorBasis = typed ? base : (lotFloor !== null && (base === null || lotFloor > base) ? lotFloor : base);
   const fromLots = !typed && lotFloor !== null && floorBasis === lotFloor;
   const rsi = trendRsiForDisplay(result.trendResult?.metrics);

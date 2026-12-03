@@ -44,7 +44,7 @@ function makeDeps(over: { legs?: ReturnType<typeof leg>[]; lots?: Array<{ shares
   };
 }
 
-const result = (rsi: number | null, basis: number | null = 78.75, source: 'broker' | 'typed' = 'broker') => ({
+const result = (rsi: number | null, basis: number | null = 78.75, source: 'broker' | 'typed' | 'adjusted' = 'broker') => ({
   symbol: 'TQQQ', strategy: 'CC', price: 48.01, underlyingType: 'etf',
   ccBasis: { basis, source }, trendResult: rsi === null ? undefined : { metrics: { rsi14: rsi, rsi14Known: true } },
 }) as unknown as ScreenResult;
@@ -67,6 +67,14 @@ describe('CcAllCallsModal', () => {
     expect(screen.getByTestId('cc-all-lotloss-55').textContent).toContain('you lose $2,609 on your oldest shares');
     expect(screen.queryByRole('button', { name: 'Review order' })).toBeNull();
     expect(screen.getByTestId('cc-all-calls-summary').textContent).toContain('your cost $82.00 (highest-cost lot)');
+  });
+
+  it('CC-COST-0001: a cost proven after put premium beats the broker lot price, and is not called highest-cost lot', async () => {
+    await open(makeDeps(), result(40, 80.43, 'adjusted'));
+    const text = screen.getByTestId('cc-all-calls-summary').textContent ?? '';
+    expect(text).toContain('your cost $80.43');
+    expect(text).not.toContain('highest-cost lot');
+    expect(screen.getByTestId('cc-all-calls-band').textContent).toBe('All strikes are below your $80.43 cost');
   });
 
   it('says the RSI wait once and keeps the order off on a pick while it applies', async () => {

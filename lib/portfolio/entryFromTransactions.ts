@@ -100,3 +100,15 @@ export function describeStockEntry(e: StockEntry, today: string = new Date().toI
   const what = `${e.latest.source === 'assignment' ? 'Assigned' : 'Bought'} ${when} @ ${money(e.latest.price)}`;
   return e.lots.length > 1 ? `${what} (latest of ${e.lots.length} lots)` : what;
 }
+
+/**
+ * CC-COST-0001: the premium and the real cost, shown after an assignment line: " · Prem $1.57 · Cost $26.93".
+ * Only for one assigned lot whose cost after put premium is proven and lower than the strike. Otherwise empty.
+ */
+export function describeAssignedCost(e: StockEntry, costAfterPremium: number | null): string {
+  if (costAfterPremium === null || !(costAfterPremium > 0)) return '';
+  if (e.lots.length !== 1 || e.latest.source !== 'assignment') return '';
+  const prem = Math.round((e.latest.price - costAfterPremium) * 100) / 100;
+  if (!(prem >= 0.01)) return '';
+  return ` · Prem $${prem.toFixed(2)} · Cost $${costAfterPremium.toFixed(2)}`;
+}
