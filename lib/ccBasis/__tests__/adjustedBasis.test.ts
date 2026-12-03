@@ -85,7 +85,7 @@ describe('computeAdjustedBasis', () => {
 
   it('a same-day roll with no shared order id cannot be proven, so it fails closed (a debit roll would overstate premium)', () => {
     const tx = deanHistory().map(t => (t.symbol === P82_B && t['transaction-sub-type'] === 'Sell to Open' ? { ...t, 'order-id': 'OTHER' } : t));
-    expect(computeAdjustedBasis({ ...base, transactions: tx })).toEqual({ ok: false, reason: 'ROLL_UNPROVABLE' });
+    expect(computeAdjustedBasis({ ...base, transactions: tx })).toMatchObject({ ok: false, reason: 'ROLL_UNPROVABLE' });
   });
 
   it('a losing unlinked roll (sold 2.00, bought back 3.50, re-sold 4.00) never yields a basis below the strike less true net premium', () => {
@@ -97,7 +97,7 @@ describe('computeAdjustedBasis', () => {
       assign(B, 1, '2026-11-06T21:00:00.000+0000'), shares(100, 82, '2026-11-06T21:00:00.000+0000'),
     ];
     // True net premium 2.00 - 3.50 + 4.00 = 2.50, basis 79.50. The old code returned 78.00 (premium 4.00 only).
-    expect(computeAdjustedBasis({ symbol: 'TQQQ', sharesOwned: 100, brokerBasis: 82, transactions: tx })).toEqual({ ok: false, reason: 'ROLL_UNPROVABLE' });
+    expect(computeAdjustedBasis({ symbol: 'TQQQ', sharesOwned: 100, brokerBasis: 82, transactions: tx })).toMatchObject({ ok: false, reason: 'ROLL_UNPROVABLE' });
   });
 
   it('a put closed for profit on another day does not block the proof', () => {
@@ -112,7 +112,7 @@ describe('computeAdjustedBasis', () => {
 
   it('fails closed when two sales share one order with two buybacks', () => {
     const tx = [...deanHistory(), opt('TQQQ  261120P00070000', 'Buy to Close', 1, 0.5, '2026-10-12T15:00:00.000+0000', { 'order-id': 'R1' })];
-    expect(computeAdjustedBasis({ ...base, transactions: tx })).toEqual({ ok: false, reason: 'ROLL_UNPROVABLE' });
+    expect(computeAdjustedBasis({ ...base, transactions: tx })).toMatchObject({ ok: false, reason: 'ROLL_UNPROVABLE' });
   });
 
   it('fails closed when the broker basis is not the strike average (wash sale or other broker adjustment)', () => {

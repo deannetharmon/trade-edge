@@ -47,7 +47,7 @@ export type AdjustedBasisResult =
       floorBasis: number;
       strikeAverage: number; shares: number; lots: AdjustedBasisLot[];
     }
-  | { ok: false; reason: AdjustedBasisFailure };
+  | { ok: false; reason: AdjustedBasisFailure; detail?: string };
 
 export interface AdjustedBasisInput {
   transactions: ReadonlyArray<Record<string, any>>;
@@ -62,7 +62,7 @@ export interface AdjustedBasisInput {
   heldInMultipleAccounts?: boolean;
 }
 
-const fail = (reason: AdjustedBasisFailure): AdjustedBasisResult => ({ ok: false, reason });
+const fail = (reason: AdjustedBasisFailure, detail?: string): AdjustedBasisResult => ({ ok: false, reason, ...(detail ? { detail } : {}) });
 const num = (v: unknown): number => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '')); return Number.isFinite(n) ? n : NaN; };
 const stamp = (tx: Record<string, any>): string => String(tx['executed-at'] ?? tx['transaction-date'] ?? tx['settled-at'] ?? '');
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
@@ -185,7 +185,8 @@ export function computeAdjustedBasis(input: AdjustedBasisInput): AdjustedBasisRe
     // New York day that any chain put was sold, and that buyback is not in the chain, the roll cannot be proven: fail closed.
     const inChain = new Set(chain);
     const chainSaleDays = new Set(sells.filter(s => inChain.has(s.symbol)).map(s => dayOf(s.tx)));
-    if (buys.some(b => !inChain.has(b.symbol) && chainSaleDays.has(dayOf(b.tx)))) return fail('ROLL_UNPROVABLE');
+    const unlinked = buys.find(b => !inChain.has(b.symbol) && chainSaleDays.has(dayOf(b.tx)));
+    if (unlinked) return fail('ROLL_UNPROVABLE', `put ${String(unlinked.symbol).trim()} was bought to close on ${dayOf(unlinked.tx)}, the same day a put in this lot's chain (${Array.from(inChain).map(x => String(x).trim()).join(', ')}) was sold, but the two are not linked by one order`);
     // Each predecessor's buyback is counted once above, in its own chain entry; the successor's sale is counted in its own.
     cash += -fees(a.tx);
     const premiumPerShare = round4(cash / lot.remaining);
