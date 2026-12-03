@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ccBriefReason, ccFloorExplanation } from '../ccBrief';
+import { ccBriefReason, ccFloorExplanation, ccBriefPlain } from '../ccBrief';
 
 const base = { capacityBlocked: false, oversubscribed: false, floorMissing: false, deltaMin: 0.2, deltaMax: 0.35, nearest: null, floor: null, price: 100 };
 
@@ -31,5 +31,19 @@ describe('ccBriefReason', () => {
     expect(ccBriefReason({ ...base, capacityBlocked: true })).toBe('Shares already covered');
     expect(ccBriefReason({ ...base, capacityBlocked: true, oversubscribed: true })).toBe('Short calls already cover your shares');
     expect(ccBriefReason({ ...base, floorMissing: true })).toBe('Cost basis unknown');
+  });
+});
+
+describe('ccBriefPlain (CC-SCANCARD-0001)', () => {
+  it('rewrites the wide-spread brief in plain words, whatever ccBriefReason produced', () => {
+    const full = ccBriefReason({ ...base, widePopInRange: 9, wideNearest: { strike: 26, gapCents: 30, limitCents: 8 } });
+    expect(ccBriefPlain(full)).toBe('No pick: spreads too wide on all 9 calls with POP 65–80%. Closest: $26 call, gap 30¢ (8¢ allowed).');
+    expect(ccBriefPlain(ccBriefReason({ ...base, widePopInRange: 4 }))).toBe('No pick: spreads too wide on all 4 calls with POP 65–80%.');
+    expect(ccBriefPlain(ccBriefReason({ ...base, widePopInRange: 1 }))).toBe('No pick: the spread is too wide on the 1 call with POP 65–80%.');
+  });
+  it('leaves every other brief exactly as it was', () => {
+    const other = ccBriefReason({ ...base, nearest: { strike: 29, delta: 0.17 } });
+    expect(ccBriefPlain(other)).toBe(other);
+    expect(ccBriefPlain('Shares already covered')).toBe('Shares already covered');
   });
 });

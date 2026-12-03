@@ -5,7 +5,7 @@
 // shows the primary reason even while each card is collapsed (never a bare
 // color badge alone), and uses "Disqualified" — never "Rejected".
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { DisqualifiedSection } from '../DisqualifiedSection';
@@ -98,5 +98,33 @@ describe('DisqualifiedSection', () => {
     const expiration = screen.getByRole('button', { name: /30 DTE, 2 excluded contracts/i });
     await fireEvent.click(expiration);
     expect(screen.getAllByRole('button', { name: /Show checks for MU/i })).toHaveLength(2);
+  });
+});
+
+describe('CC-SCANCARD-0001 covered-call card (flag)', () => {
+  afterEach(() => { window.localStorage.removeItem('te-cc-verdict'); });
+  const metu = () => result({
+    symbol: 'METU', strategy: 'CC', price: 22.79, bestCandidate: undefined,
+    failReasons: ['No call qualifies'],
+    ccBrief: '9 calls have POP 65–80%, but the price gap is too big on every one. Closest: $26 call, gap 30¢, most allowed 8¢.',
+    ccBasis: { basis: 26.94, source: 'adjusted' },
+    trendResult: { metrics: { rsi14: 35, rsi14Known: true } } as any,
+  });
+
+  it('OFF: the card reads exactly as before', () => {
+    window.localStorage.removeItem('te-cc-verdict');
+    render(<DisqualifiedSection results={[metu()]} hasQualifiedCandidates={false} />);
+    expect(screen.getByText(/the price gap is too big on every one/)).toBeInTheDocument();
+    expect(screen.queryByTestId('cc-cost-line')).toBeNull();
+  });
+
+  it('ON: plain headline, one cost line with the below-cost percent, RSI wait, Show all calls, and no outside-your-view block', async () => {
+    window.localStorage.setItem('te-cc-verdict', 'on');
+    render(<DisqualifiedSection results={[metu()]} hasQualifiedCandidates={false} />);
+    expect(await screen.findByText('No pick: spreads too wide on all 9 calls with POP 65–80%. Closest: $26 call, gap 30¢ (8¢ allowed).')).toBeInTheDocument();
+    const line = await screen.findByTestId('cc-cost-line');
+    expect(line.textContent).toBe('Cost basis $26.94 (after put premium) · Price is 15.4% below cost');
+    expect(screen.getByTestId('cc-all-calls-open')).toBeInTheDocument();
+    expect(screen.queryByText('Show the calls')).toBeNull();
   });
 });

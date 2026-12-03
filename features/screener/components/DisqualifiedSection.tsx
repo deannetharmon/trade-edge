@@ -21,6 +21,8 @@ import { useDisclosureA11y } from '../lib/useDisclosureA11y';
 import { CspFundamentalsRow } from './CspFundamentalsRow';
 import { CommittedCallsLine } from './CommittedCallsLine';
 import { CcOutsideView } from './CcOutsideView';
+import { ccBriefPlain } from '@/lib/scans/ccBrief';
+import { useCcVerdictFlag } from '@/features/screener/useCcVerdictFlag';
 import { ExpirationDisclosure } from './ExpirationDisclosure';
 
 export interface DisqualifiedSectionProps {
@@ -99,7 +101,9 @@ function DisqualifiedCard({
   const checkEntries = Object.entries(result.checks) as [string, ScreenResult['checks']['ivr']][];
   const failedChecks = checkEntries.filter(([, c]) => c.status === 'fail' || c.status === 'warn');
   // The row already shows its headline (the CC brief, else the first reason). The panel adds only what the row does not say.
-  const headline = result.ccBrief ?? primaryReason;
+  const [verdictOn] = useCcVerdictFlag();
+  const shownBrief = result.ccBrief && verdictOn && result.strategy === 'CC' ? ccBriefPlain(result.ccBrief) : result.ccBrief;
+  const headline = shownBrief ?? primaryReason;
   const extraReasons = result.ccBrief ? [] : additional;
   const extraChecks = failedChecks.filter(([, check]) => check.reason !== headline && !result.failReasons.includes(check.reason));
   const hasMore = extraReasons.length > 0 || extraChecks.length > 0;
@@ -113,8 +117,8 @@ function DisqualifiedCard({
         {/* Never a bare color badge -- the reason text itself is always
             visible in the collapsed row, color is a secondary cue only. */}
         {renderRowMeta ? <span className="shrink-0">{renderRowMeta(result)}</span> : null}
-        <span className={`flex-1 text-amber-400/90 truncate ${result.ccBrief ? 'text-xs' : ''}`} title={result.ccBrief ?? primaryReason}>
-          {result.ccBrief ?? primaryReason ?? 'Did not qualify'}
+        <span className={`flex-1 text-amber-400/90 truncate ${result.ccBrief ? 'text-xs' : ''}`} title={shownBrief ?? primaryReason}>
+          {shownBrief ?? primaryReason ?? 'Did not qualify'}
         </span>
         {!result.ccBrief && additional.length > 0 && (
           <span className={`shrink-0 ${th.textFaint}`}>+{additional.length} more</span>

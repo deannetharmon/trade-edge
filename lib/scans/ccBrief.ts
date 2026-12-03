@@ -56,3 +56,17 @@ export function ccBriefReason(i: CcBriefInput): string {
   // The floor is not repeated here: the cost line and the timing line under the row already say it.
   return parts.join(' · ');
 }
+
+/**
+ * CC-SCANCARD-0001 (new view): the wide-spread brief in plainer words.
+ * "9 calls have POP 65-80%, but the price gap is too big on every one. Closest: $26 call, gap 30¢, most allowed 8¢."
+ * becomes "No pick: spreads too wide on all 9 calls with POP 65-80%. Closest: $26 call, gap 30¢ (8¢ allowed)."
+ * Any other brief is returned unchanged.
+ */
+export function ccBriefPlain(brief: string): string {
+  const m = /^(\d+) calls? (?:has|have) POP ([^,]+), but the price gap is too big on (?:it|every one)\.(?: Closest: (\$[\d.,]+) call, gap (\d+)¢, most allowed (\d+)¢\.)?$/.exec(brief);
+  if (!m) return brief;
+  const n = Number(m[1]);
+  const lead = n === 1 ? `No pick: the spread is too wide on the 1 call with POP ${m[2]}.` : `No pick: spreads too wide on all ${n} calls with POP ${m[2]}.`;
+  return m[3] ? `${lead} Closest: ${m[3]} call, gap ${m[4]}¢ (${m[5]}¢ allowed).` : lead;
+}

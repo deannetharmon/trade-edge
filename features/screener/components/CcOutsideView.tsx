@@ -12,15 +12,31 @@ import { trendRsiForDisplay } from '@/lib/scans/trendRsi';
 import { useCcRsiCutoff } from '@/features/screener/useCcRsiCutoff';
 import { CcBasisLine } from './CcBasisLine';
 import { CcAllCallsButton } from './CcAllCallsModal';
+import { ccBasisText } from './CcBasisLine';
+import { useCcVerdictFlag } from '@/features/screener/useCcVerdictFlag';
 
 export function CcOutsideView({ result, textFaint }: { result: ScreenResult; textFaint: string }) {
   const [cutoff] = useCcRsiCutoff();
   const [open, setOpen] = useState(false);
+  const [verdictOn] = useCcVerdictFlag();
   const basis = result.ccBasis?.basis ?? null;
   const note = ccTimingNote({ symbol: result.symbol, rsi: trendRsiForDisplay(result.trendResult?.metrics), price: result.price, basis, cutoff });
   const grid = result.ccGrid;
   const outside = grid ? ccOutsideTheView(grid, DEFAULT_CC_GOAL) : [];
   const { lo, hi } = ccGoalPopRange(DEFAULT_CC_GOAL);
+  // CC-SCANCARD-0001 (new grades on): one cost line, the RSI wait, and the one button. The grid of "outside your view" calls is
+  // left out: Show all calls lists every call with its grade and reason.
+  if (verdictOn) {
+    const belowLine = note.lines.find(l => /below cost/.test(l));
+    const otherLines = note.lines.filter(l => !/below cost/.test(l));
+    return (
+      <div data-testid="cc-outside-view" className="space-y-1 px-3 pb-2 text-[13px]">
+        <p data-testid="cc-cost-line" className="text-slate-300">{ccBasisText(result.ccBasis)}{belowLine ? <span className="font-bold text-red-400"> · {belowLine.replace(/\.$/, '')}</span> : null}</p>
+        {otherLines.map(l => <p key={l} className="text-amber-300">{l}</p>)}
+        <div><CcAllCallsButton result={result} /></div>
+      </div>
+    );
+  }
   return (
     <div data-testid="cc-outside-view" className="space-y-1 px-3 pb-2 text-[13px]">
       {/* The row already carries the Calls chip; the floor sentence is left out when a timing line says the same thing. */}
