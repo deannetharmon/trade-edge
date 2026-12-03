@@ -14,6 +14,9 @@ function getCurrentLocation(): { pathname: string; search: string } {
   return { pathname: window.location.pathname, search: window.location.search };
 }
 
+// CC-TOAST-0001: a finished scan shows its result for a few seconds, then goes away on its own. Hovering pauses the timer.
+export const COMPLETE_TOAST_MS = 5000;
+
 export function ScreenerJobStatus() {
   const job = useScreenerJobState();
   const router = useRouter();
@@ -22,6 +25,7 @@ export function ScreenerJobStatus() {
   const [stopping, setStopping] = useState(false);
   const [location, setLocation] = useState(() => getCurrentLocation());
   const mountedRef = useRef(false);
+  const [hovering, setHovering] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -44,6 +48,16 @@ export function ScreenerJobStatus() {
       window.removeEventListener('popstate', check);
     };
   }, []);
+
+  const finishedId = job.phase === 'complete' ? (job.id ?? '__complete__') : null;
+  useEffect(() => {
+    if (!finishedId || hovering) return;
+    const t = window.setTimeout(() => {
+      if (job.id) setDismissedId(job.id);
+      else clearScreenerJob();
+    }, COMPLETE_TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [finishedId, hovering, job.id]);
 
   if (job.phase === 'idle') return null;
   if (job.id && dismissedId === job.id && job.phase !== 'running') return null;
@@ -90,8 +104,17 @@ export function ScreenerJobStatus() {
     else clearScreenerJob();
   };
 
+  const isComplete = job.phase === 'complete';
+  const clickToOpen = isComplete && !sameResultsView;
+
   return (
-    <div className="fixed bottom-4 right-4 z-[100] w-80 rounded-xl border border-slate-700 bg-slate-950/95 shadow-2xl backdrop-blur p-3 text-slate-100">
+    <div
+      data-testid="screener-job-toast"
+      onMouseEnter={() => setHovering(true)}
+      onMouseLeave={() => setHovering(false)}
+      onClick={clickToOpen ? openResults : undefined}
+      role={clickToOpen ? 'button' : undefined}
+      className={`fixed bottom-4 right-4 z-[100] w-80 rounded-xl border border-slate-700 bg-slate-950/95 shadow-2xl backdrop-blur p-3 text-slate-100${clickToOpen ? ' cursor-pointer' : ''}`}>
       <div className="flex items-start gap-3">
         <div className={`mt-0.5 h-3 w-3 rounded-full shrink-0 ${
           isRunning ? 'border-2 border-blue-400 border-t-transparent animate-spin'
@@ -136,16 +159,8 @@ export function ScreenerJobStatus() {
                 </button>
               )}
             </div>
-          ) : (
+          ) : isComplete ? null : (
             <div className="mt-3 flex items-center gap-2">
-              {!sameResultsView && (
-                <button
-                  onClick={openResults}
-                  className="rounded-lg border border-emerald-600 px-2.5 py-1 text-[10px] font-bold tracking-wider text-emerald-300 hover:bg-emerald-500/10"
-                >
-                  OPEN RESULTS
-                </button>
-              )}
               <button
                 onClick={dismiss}
                 className="rounded-lg border border-slate-700 px-2.5 py-1 text-[10px] text-slate-400 hover:text-slate-200"
