@@ -186,7 +186,8 @@ export function computeAdjustedBasis(input: AdjustedBasisInput): AdjustedBasisRe
     const inChain = new Set(chain);
     const chainSaleDays = new Set(sells.filter(s => inChain.has(s.symbol)).map(s => dayOf(s.tx)));
     const unlinked = buys.find(b => !inChain.has(b.symbol) && chainSaleDays.has(dayOf(b.tx)));
-    if (unlinked) return fail('ROLL_UNPROVABLE', `put ${String(unlinked.symbol).trim()} was bought to close on ${dayOf(unlinked.tx)}, the same day a put in this lot's chain (${Array.from(inChain).map(x => String(x).trim()).join(', ')}) was sold, but the two are not linked by one order`);
+    const when = (o: OptionTx) => `${String(o.symbol).trim()} x${o.qty} @ ${String(o.tx.price ?? '?')} at ${stamp(o.tx)}`;
+    if (unlinked) return fail('ROLL_UNPROVABLE', `put ${String(unlinked.symbol).trim()} was bought to close on ${dayOf(unlinked.tx)}, the same day a put in this lot's chain (${Array.from(inChain).map(x => String(x).trim()).join(', ')}) was sold, but the two are not linked by one order. Bought to close: ${when(unlinked)}. Sold: ${sells.filter(x => inChain.has(x.symbol) && dayOf(x.tx) === dayOf(unlinked.tx)).map(when).join('; ')}`);
     // Each predecessor's buyback is counted once above, in its own chain entry; the successor's sale is counted in its own.
     cash += -fees(a.tx);
     const premiumPerShare = round4(cash / lot.remaining);
