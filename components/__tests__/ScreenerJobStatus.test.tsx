@@ -1,4 +1,4 @@
-// CC-TOAST-0001: a finished scan shows for 5 seconds, then goes away; no buttons; click opens results; errors stay.
+// CC-TOAST-0001: a finished scan shows for 3.5 seconds, then goes away; no buttons; click opens results; errors stay.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 
@@ -18,7 +18,7 @@ function finishCc() {
 }
 
 describe('ScreenerJobStatus', () => {
-  it('a finished scan shows its result with no buttons, then hides itself after 5 seconds', () => {
+  it('a finished scan shows its result with no buttons, then hides itself after 3.5 seconds', () => {
     finishCc();
     expect(screen.getByText('1 CC result ready')).toBeTruthy();
     expect(screen.queryByText('OPEN RESULTS')).toBeNull();
@@ -55,13 +55,13 @@ describe('ScreenerJobStatus', () => {
     expect(screen.queryByText('Broker session expired')).toBeNull();
   });
 
-  it('a second scan finishing shows its own full 5 seconds', () => {
+  it('a second scan finishing shows its own full 3.5 seconds', () => {
+    finishCc();
+    act(() => { vi.advanceTimersByTime(2000); });
     finishCc();
     act(() => { vi.advanceTimersByTime(3000); });
-    finishCc();
-    act(() => { vi.advanceTimersByTime(4000); });
     expect(screen.queryByText('1 CC result ready')).toBeTruthy();
-    act(() => { vi.advanceTimersByTime(1200); });
+    act(() => { vi.advanceTimersByTime(700); });
     expect(screen.queryByText('1 CC result ready')).toBeNull();
   });
 });

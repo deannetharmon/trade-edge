@@ -14,8 +14,8 @@ function getCurrentLocation(): { pathname: string; search: string } {
   return { pathname: window.location.pathname, search: window.location.search };
 }
 
-// CC-TOAST-0001: a finished scan shows its result for a few seconds, then goes away on its own. Hovering pauses the timer.
-export const COMPLETE_TOAST_MS = 5000;
+// CC-TOAST-0001: a finished scan shows its result for 3.5 seconds, then goes away on its own. Hovering pauses the timer.
+export const COMPLETE_TOAST_MS = 3500;
 
 export function ScreenerJobStatus() {
   const job = useScreenerJobState();
