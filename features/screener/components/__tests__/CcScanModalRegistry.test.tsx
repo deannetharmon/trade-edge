@@ -76,13 +76,13 @@ describe('quick-select pills follow the shared pill and input contract', () => {
   it('a DTE pill sets both ends, and typing values that match a pill presses it', async () => {
     open();
     expect(pill('DTE range quick select', '21–45')).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(pill('DTE range quick select', '7–45'));
-    expect(screen.getByLabelText('Min DTE')).toHaveValue('7');
+    await userEvent.click(pill('DTE range quick select', '30–45'));
+    expect(screen.getByLabelText('Min DTE')).toHaveValue('30');
     expect(screen.getByLabelText('Max DTE')).toHaveValue('45');
     await userEvent.clear(screen.getByLabelText('Min DTE'));
     await userEvent.type(screen.getByLabelText('Min DTE'), '21');
     expect(pill('DTE range quick select', '21–45')).toHaveAttribute('aria-pressed', 'true');
-    expect(pill('DTE range quick select', '7–45')).toHaveAttribute('aria-pressed', 'false');
+    expect(pill('DTE range quick select', '30–45')).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('a DTE change reaches the request and the default delta and width ride along unchanged', async () => {
@@ -202,7 +202,7 @@ describe('drafts and dialog behavior', () => {
     const onClose = vi.fn();
     const onRun = vi.fn();
     const { unmount } = open({ onClose, onRun });
-    await userEvent.click(pill('DTE range quick select', '7–45'));
+    await userEvent.click(pill('DTE range quick select', '30–45'));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onRun).not.toHaveBeenCalled();

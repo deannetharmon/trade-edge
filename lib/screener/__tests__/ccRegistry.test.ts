@@ -50,6 +50,12 @@ describe('registry structure: every criterion declares what it is', () => {
     expect('BID_ASK_MAX' in DEFAULT_CC_RULES).toBe(false);
   });
 
+  it('the DTE quick selects are 7–14, 7–21, 21–45, 30–45 and 45–60 (Custom is typing in the From/To boxes)', () => {
+    const dte = getCcCriterion('dte');
+    if (dte.control.kind !== 'range') throw new Error('dte is a range control');
+    expect(dte.control.presets.map((p) => `${p.min}–${p.max}`)).toEqual(['7–14', '7–21', '21–45', '30–45', '45–60']);
+  });
+
   it('the width ceiling is a separate dollar control: default 0.50, presets $0.30/$0.50/$0.75', () => {
     const ceiling = getCcCriterion('widthCeiling');
     expect(ceiling.fixed).toBe(false);
