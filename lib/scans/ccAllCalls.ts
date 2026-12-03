@@ -173,3 +173,30 @@ export function sortCcAllRows(rows: ReadonlyArray<CcAllRow>, key: CcAllSortKey, 
     return x !== y ? (x - y) * sign : a.strike - b.strike;
   });
 }
+
+/** CC-ALLCALLS-0001: "1 day", "8 days". */
+export function ccDaysLabel(n: number): string {
+  return `${n} day${n === 1 ? '' : 's'}`;
+}
+
+/** CC-ALLCALLS-0001: rows with no usable two-sided price. The new view folds these into one line instead of listing each. */
+export function noBidRows(rows: ReadonlyArray<CcAllRow>): CcAllRow[] {
+  return rows.filter(r => r.reasons.includes('no_quote') && !r.reasons.includes('in_the_money'));
+}
+
+/**
+ * CC-ALLCALLS-0001: why nothing in the balanced POP range is a pick, in plain words, from the calls that ARE in that range.
+ * Null when there is nothing useful to add (the caller keeps its own wording).
+ */
+export function ccNoPickReason(rows: ReadonlyArray<CcAllRow>): string | null {
+  const inRange = rows.filter(r => !r.reasons.includes('in_the_money') && r.popPct !== null && r.popPct >= CC_BALANCED_POP.lo && r.popPct <= CC_BALANCED_POP.hi);
+  const range = `${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}%`;
+  if (inRange.length === 0) return `No call has a POP of ${range} (chance of keeping your shares) on this date.`;
+  const below = inRange.filter(r => r.belowCost).length;
+  const wide = inRange.filter(r => !r.belowCost && r.reasons.includes('wide')).length;
+  if (below === 0 && wide === 0) return null;
+  const parts: string[] = [];
+  if (below > 0) parts.push(`${below} ${below === 1 ? 'is' : 'are'} below your cost`);
+  if (wide > 0) parts.push(`${wide} ${wide === 1 ? 'has a spread' : 'have spreads'} too wide`);
+  return `${inRange.length} call${inRange.length === 1 ? ' has' : 's have'} a POP of ${range}: ${parts.join(' and ')}.`;
+}

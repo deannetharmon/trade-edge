@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allBelowCost, balancedPickStrike, buildCcAllRows, gapTone, rowChips, sortCcAllRows } from '../ccAllCalls';
+import { allBelowCost, balancedPickStrike, buildCcAllRows, gapTone, rowChips, sortCcAllRows, ccDaysLabel, noBidRows, ccNoPickReason } from '../ccAllCalls';
 import type { ChainRow } from '@/lib/tradeLookup/lookupTypes';
 
 const row = (strike: number, bid: number | null, ask: number | null, delta: number | null, oi: number | null = 500, right: 'C' | 'P' = 'C'): ChainRow => ({
@@ -126,5 +126,33 @@ describe('gapTone', () => {
     expect(t(56)).toBe('yellow');
     expect(t(57)).toBe('red');
     expect(t(58)).toBeNull();
+  });
+});
+
+describe('CC-ALLCALLS-0001', () => {
+  it('says "1 day" and "8 days"', () => {
+    expect(ccDaysLabel(1)).toBe('1 day');
+    expect(ccDaysLabel(8)).toBe('8 days');
+    expect(ccDaysLabel(0)).toBe('0 days');
+  });
+
+  it('noBidRows picks only the calls with no two-sided price', () => {
+    const rows = buildCcAllRows({ ...base, floorBasis: 20, lots: null, stockPrice: 22.88, rows: [row(26, 0.1, 0.3, 0.2), row(29, null, 0.3, 0.1), row(30, 0, 0, 0.05)] });
+    expect(noBidRows(rows).map(r => r.strike)).toEqual([29, 30]);
+  });
+
+  it('the no-pick reason names what stopped the calls in the 65 to 80% range: below cost and wide spreads', () => {
+    const g = { ...base, stockPrice: 22.88, floorBasis: 26.94, lots: null, belowCostMaxDelta: 0.9 };
+    // strike 24, 25: below cost, POP 70%. Strike 28: above cost, POP 72%, wide (bid .05 ask .55).
+    const rows = buildCcAllRows({ ...g, rows: [row(24, 0.9, 0.95, 0.3), row(25, 0.7, 0.75, 0.3), row(28, 0.05, 0.55, 0.28), row(31, 0.5, 0.52, 0.05)] });
+    expect(ccNoPickReason(rows)).toBe('3 calls have a POP of 65 to 80%: 2 are below your cost and 1 has a spread too wide.');
+  });
+
+  it('the no-pick reason says so when no call is in the POP range, and stays out of the way when it has nothing to add', () => {
+    const g = { ...base, stockPrice: 22.88, floorBasis: 20, lots: null };
+    const none = buildCcAllRows({ ...g, rows: [row(31, 0.5, 0.52, 0.05)] });
+    expect(ccNoPickReason(none)).toBe('No call has a POP of 65 to 80% (chance of keeping your shares) on this date.');
+    const fine = buildCcAllRows({ ...g, rows: [row(25, 0.7, 0.72, 0.3)] });
+    expect(ccNoPickReason(fine)).toBeNull();
   });
 });

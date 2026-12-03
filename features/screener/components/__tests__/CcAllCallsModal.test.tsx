@@ -237,6 +237,23 @@ describe('CcAllCallsModal', () => {
       expect(screen.queryByRole('button', { name: 'Review order' })).toBeNull();
       window.localStorage.removeItem('te-cc-verdict');
     });
+    it('CC-ALLCALLS-0001 ON: calls with no price fold into one line; "Show them" lists them', async () => {
+      window.localStorage.setItem('te-cc-verdict', 'on');
+      await open(makeDeps({ legs: [leg(53, 1.4, 1.54, 0.2), leg(60, 0, 0, 0.05), leg(61, 0, 0, 0.04)] }));
+      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
+      expect(screen.getByTestId('cc-all-nobid-toggle').textContent).toBe('2 calls have no price · Show them');
+      expect(screen.queryByTestId('cc-all-row-60')).toBeNull();
+      expect(screen.getByTestId('cc-all-row-53')).toBeTruthy();
+      await userEvent.click(screen.getByTestId('cc-all-nobid-toggle'));
+      expect(screen.getByTestId('cc-all-row-60')).toBeTruthy();
+      expect(screen.getByTestId('cc-all-nobid-toggle').textContent).toBe('2 calls have no price · Hide them');
+      window.localStorage.removeItem('te-cc-verdict');
+    });
+    it('CC-ALLCALLS-0001: with the grades OFF nothing is folded', async () => {
+      window.localStorage.removeItem('te-cc-verdict');
+      await open(makeDeps({ legs: [leg(53, 1.4, 1.54, 0.2), leg(60, 0, 0, 0.05)] }));
+      expect(screen.queryByTestId('cc-all-nobid-toggle')).toBeNull();
+    });
     it('the toggle flips the flag and the grades appear without a reload', async () => {
       window.localStorage.removeItem('te-cc-verdict');
       await open(makeDeps());

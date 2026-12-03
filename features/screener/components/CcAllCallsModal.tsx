@@ -19,7 +19,7 @@ import { defaultLookupDeps } from '@/lib/tradeLookup/defaultDeps';
 import type { LookupDeps } from '@/lib/tradeLookup/loadLookup';
 import type { ChainRow } from '@/lib/tradeLookup/lookupTypes';
 import { normalizeChainRows } from '@/lib/tradeLookup/chainRows';
-import { allBelowCost, balancedPickStrike, buildCcAllRows, CC_ALL_REASON_TEXT, CC_BALANCED_POP, gapTone, rowChips, sortCcAllRows, type CcAllRow, type CcAllSortKey } from '@/lib/scans/ccAllCalls';
+import { ccDaysLabel, noBidRows, ccNoPickReason, allBelowCost, balancedPickStrike, buildCcAllRows, CC_ALL_REASON_TEXT, CC_BALANCED_POP, gapTone, rowChips, sortCcAllRows, type CcAllRow, type CcAllSortKey } from '@/lib/scans/ccAllCalls';
 import type { CcLot } from '@/lib/scans/ccLotLoss';
 import { ccExpirationLabel, ccStrikeLabel, ccTimingNote } from '@/lib/scans/ccGuidance';
 import { daysUntil } from '@/lib/scans/scan-utils';
@@ -70,6 +70,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   const [lots, setLots] = useState<CcLot[] | null>(null);
   const [lotsSettled, setLotsSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showNoBid, setShowNoBid] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [order, setOrder] = useState<CcOrderInput | null>(null);
   const [showUnder, setShowUnder] = useState(false);
@@ -153,11 +154,14 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   // New view (flag on): strikes under the stock price are always hidden; "Hide below my cost" (default ON) hides the rest that lose money if called.
   const belowCostCount = all.filter(r => !r.reasons.includes('in_the_money') && r.belowCost).length;
   const hideBelow = verdictOn && hideBelowCost && floorBasis !== null;
+  // CC-ALLCALLS-0001 (new view): calls with no price fold into one line instead of one "No price" row each.
+  const noBid = verdictOn ? noBidRows(all) : [];
+  const foldNoBid = verdictOn && !showNoBid;
   const visible = useMemo(() => sortCcAllRows(
     verdictOn
-      ? all.filter(r => !r.reasons.includes('in_the_money') && !(hideBelow && r.belowCost))
+      ? all.filter(r => !r.reasons.includes('in_the_money') && !(hideBelow && r.belowCost) && !(foldNoBid && r.reasons.includes('no_quote')))
       : showUnder ? all : all.filter(r => !r.reasons.includes('in_the_money')),
-    sort.key, sort.dir), [all, showUnder, sort, verdictOn, hideBelow]);
+    sort.key, sort.dir), [all, showUnder, sort, verdictOn, hideBelow, foldNoBid]);
   const sortAscending = sort.dir === 'asc';
   const bySt = sort.key === 'strike' && sort.dir === 'asc';
   const firstAbove = bySt ? visible.find(r => !r.reasons.includes('in_the_money'))?.strike ?? null : null;
@@ -219,13 +223,13 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
         <div className="flex flex-wrap items-center gap-2">
           {chips.map(e => (
             <button key={e} type="button" aria-pressed={e === selected} onClick={() => setSelected(e)}
-              className={`rounded-lg border px-3 py-1.5 text-sm ${e === selected ? 'border-cyan-400 bg-cyan-400 font-bold text-black' : 'border-neutral-600 text-neutral-300'}`}>{ccExpirationLabel(e)} · {daysUntil(e)} days</button>
+              className={`rounded-lg border px-3 py-1.5 text-sm ${e === selected ? 'border-cyan-400 bg-cyan-400 font-bold text-black' : 'border-neutral-600 text-neutral-300'}`}>{ccExpirationLabel(e)} · {ccDaysLabel(daysUntil(e))}</button>
           ))}
           {more.length > 0 && (
             <select aria-label="More dates" value={selected && more.includes(selected) ? selected : ''} onChange={e => e.target.value && setSelected(e.target.value)}
               className="rounded-lg border border-neutral-600 bg-neutral-950 px-3 py-1.5 text-sm text-neutral-300">
               <option value="">More dates</option>
-              {more.map(e => <option key={e} value={e}>{ccExpirationLabel(e)} · {daysUntil(e)} days</option>)}
+              {more.map(e => <option key={e} value={e}>{ccExpirationLabel(e)} · {ccDaysLabel(daysUntil(e))}</option>)}
             </select>
           )}
         </div>
@@ -239,7 +243,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
           <p data-testid="cc-all-calls-balanced" className={`rounded-lg border px-3 py-2 text-sm ${balancedRow ? 'border-emerald-400 text-emerald-200' : 'border-neutral-700 text-neutral-300'}`}>
             {balancedRow
               ? `Balanced pick · ${ccStrikeLabel(balancedRow.strike)} · ${usd(balancedRow.timeValue ?? 0)} time value per contract · POP ${balancedRow.popPct}% (you keep your shares)`
-              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none passes your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
+              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none passes your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : (verdictOn ? ccNoPickReason(all) : null) ?? `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
           </p>
         )}
         {ready && verdictOn && floorBasis !== null && belowCostCount > 0 && (
@@ -249,6 +253,12 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
         {ready && !verdictOn && underCount > 0 && (
           <button type="button" data-testid="cc-all-calls-under" onClick={() => setShowUnder(v => !v)} aria-expanded={showUnder}
             className="rounded-lg border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300">{showUnder ? 'Hide' : 'Show'} {underCount} strike{underCount === 1 ? '' : 's'} under the stock price</button>
+        )}
+        {ready && verdictOn && noBid.length > 0 && (
+          <button type="button" data-testid="cc-all-nobid-toggle" aria-expanded={showNoBid} onClick={() => setShowNoBid(v => !v)}
+            className="block rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300">
+            {noBid.length} call{noBid.length === 1 ? ' has' : 's have'} no price · {showNoBid ? 'Hide them' : 'Show them'}
+          </button>
         )}
         {ready && visible.length > 0 && (
           <p className="text-xs text-neutral-400">Time value uses the bid–ask midpoint and excludes intrinsic value. Your fill may differ. POP (chance you keep your shares) is 1 minus the option's delta, a rough guide to finishing out of the money. Early assignment can also occur.</p>
