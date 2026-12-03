@@ -1,6 +1,7 @@
 // lib/scans/tastytrade-client.ts
 // Mechanically extracted from app/screener/page.tsx (TE-0005A). Verbatim — not rewritten.
 import { BASE, CLIENT_ID, LS_ACCESS_TOKEN, LS_ACCESS_TOKEN_EXPIRY } from './constants';
+import { pickUnderlyingPrice } from './underlyingPrice';
 import { ivToPercent } from '../ivUnits';
 // TE-0007C fix-forward: covered-call capacity must be fetched the same way
 // every other TastyTrade call in this file is -- browser-side, with the
@@ -163,10 +164,8 @@ export async function getQuote(symbol: string, token: string): Promise<number | 
   try {
     const data = await ttFetch(`/market-data/by-type?${queryParam}=${encodeURIComponent(symbol)}`, token);
     const item = data.data?.items?.[0]; if (!item) return null;
-    const last = item.last != null ? parseFloat(item.last) : null;
-    const bid = item.bid != null ? parseFloat(item.bid) : null;
-    const ask = item.ask != null ? parseFloat(item.ask) : null;
-    return last ?? (bid && ask ? (bid + ask) / 2 : null);
+    // CC-PRICE-0001: the mark, like the stock card, not the last trade (which can be stale outside the bid-ask range).
+    return pickUnderlyingPrice(item);
   } catch { return null; }
 }
 

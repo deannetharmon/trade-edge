@@ -231,3 +231,37 @@ describe('CcTradeModal', () => {
     expect(await screen.findByTestId('cc-vs-basis')).toBeInTheDocument();
   });
 });
+
+describe('CC-SLICE3 order dialog lines (New grades flag)', () => {
+  const withShares = (): CoverageReports => ({
+    capacity: { status: 'ok', bySymbol: { BITX: { sharesOwned: 300, availableCoveredContracts: 2, grossCoveredContracts: 1, costBasis: 14, costBasisComplete: true } }, warnings: [] } as never,
+    foundations: { status: 'ok', warnings: [], foundations: [] } as never,
+  });
+  const quoted: CcOrderInput = { ...order, midPerShare: 0.88, bidPerShare: 0.86, askPerShare: 0.9 };
+
+  it('OFF: neither line is shown', async () => {
+    window.localStorage.removeItem('te-cc-verdict');
+    await open(makeDeps({ readCoverage: async () => withShares() }), quoted);
+    expect(screen.queryByTestId('cc-covers-line')).toBeNull();
+    expect(screen.queryByTestId('cc-price-walk')).toBeNull();
+  });
+
+  it('ON: says how many of your free shares the order covers, and how the price steps', async () => {
+    window.localStorage.setItem('te-cc-verdict', 'on');
+    await open(makeDeps({ readCoverage: async () => withShares() }), quoted);
+    await waitFor(() => expect(screen.getByTestId('cc-covers-line')).toBeTruthy());
+    expect(screen.getByTestId('cc-covers-line').textContent).toBe('Covers 100 of your 200 free shares (300 owned)');
+    expect(screen.getByTestId('cc-price-walk').textContent).toBe('Starts at $0.88 (the mid, rounded down). Each − lowers it 1¢, never below the bid, $0.86.');
+    await userEvent.click(screen.getByLabelText('More contracts'));
+    expect(screen.getByTestId('cc-covers-line').textContent).toBe('Covers 200 of your 200 free shares (300 owned)');
+    window.localStorage.removeItem('te-cc-verdict');
+  });
+
+  it('ON: a wide spread keeps its own note and shows no walk line', async () => {
+    window.localStorage.setItem('te-cc-verdict', 'on');
+    await open(makeDeps({ readCoverage: async () => withShares() }), { ...quoted, wide: true });
+    expect(screen.queryByTestId('cc-price-walk')).toBeNull();
+    expect(screen.getByTestId('cc-wide-note')).toBeTruthy();
+    window.localStorage.removeItem('te-cc-verdict');
+  });
+});

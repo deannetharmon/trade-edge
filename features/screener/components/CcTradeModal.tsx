@@ -20,6 +20,7 @@ import type { CoverageReports } from '@/lib/tradeLookup/loadLookup';
 import { ccOutcomeLines, computeCcOutcome } from '@/lib/scans/ccOutcome';
 import { ccLotLossLine, computeCcLotLoss, type CcLot } from '@/lib/scans/ccLotLoss';
 import { CommittedCallsLine } from './CommittedCallsLine';
+import { useCcVerdictFlag } from '@/features/screener/useCcVerdictFlag';
 
 export interface CcOrderInput {
   symbol: string;
@@ -79,6 +80,7 @@ export function ccLimitFloor(order: Pick<CcOrderInput, 'bidPerShare'>): number {
 }
 
 export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
+  const [verdictOn] = useCcVerdictFlag();
   const [quantity, setQuantity] = useState(order.initialQuantity && order.initialQuantity > 0 ? order.initialQuantity : 1);
   const [entryLimit, setEntryLimit] = useState(ccStartingLimit(order));
   const [profitPct, setProfitPct] = useState(50);
@@ -276,6 +278,11 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
               </span>
             </div>
           )}
+          {verdictOn && order.wide !== true && typeof order.bidPerShare === 'number' && order.bidPerShare > 0 && (
+            <p data-testid="cc-price-walk" className={`text-[11px] ${th.textFaint}`}>
+              Starts at ${ccStartingLimit(order).toFixed(2)} (the mid, rounded down). Each − lowers it 1¢, never below the bid, ${ccLimitFloor(order).toFixed(2)}.
+            </p>
+          )}
           <div className="flex justify-between text-xs">
             <span className={th.textFaint}>Order type</span>
             <span className={th.text}>Net Credit Limit {'·'} Day</span>
@@ -288,6 +295,15 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
               <button aria-label="More contracts" onClick={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))} className={`w-6 h-6 rounded border ${th.border} ${th.textMuted} text-xs`}>+</button>
             </div>
           </div>
+          {verdictOn && !viaLeap && coverageLoaded && (() => {
+            const cap = reports?.capacity?.bySymbol?.[order.symbol];
+            if (!cap || !Number.isFinite(cap.sharesOwned) || !Number.isFinite(cap.availableCoveredContracts)) return null;
+            return (
+              <p data-testid="cc-covers-line" className={`text-[11px] ${th.textFaint}`}>
+                Covers {(quantity * 100).toLocaleString('en-US')} of your {(cap.availableCoveredContracts * 100).toLocaleString('en-US')} free shares ({cap.sharesOwned.toLocaleString('en-US')} owned)
+              </p>
+            );
+          })()}
           <div className="flex justify-between text-xs">
             <span className={th.textFaint}>Premium</span>
             <span className="text-emerald-400">{money0(premium)}</span>
