@@ -18,7 +18,7 @@ export function loadHistory() {
   return history;
 }
 
-export function useCcAdjustedBasis(symbol: string, sharesOwned: number | null, brokerBasis: number | null): number | null {
+export function useCcAdjustedBasis(symbol: string, sharesOwned: number | null, brokerBasis: number | null, which: 'floor' | 'average' = 'floor'): number | null {
   const [basis, setBasis] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
@@ -28,9 +28,9 @@ export function useCcAdjustedBasis(symbol: string, sharesOwned: number | null, b
       const r = computeAdjustedBasis({ transactions: tx, symbol, sharesOwned, brokerBasis, hasLongCallOnSymbol: hasOpenLongCall(tx, symbol) });
       // CC-LOTS-0001: say why the broker average stands, so a fallback can be traced from the browser console.
       if (!r.ok) console.info(`[cc-basis] ${symbol}: adjusted basis not used (${r.reason}); using typed or broker basis`);
-      setBasis(r.ok ? r.floorBasis : null); // same number the scan floors on: the highest lot basis after put premium
+      setBasis(r.ok ? (which === 'average' ? r.basis : r.floorBasis) : null); // same number the scan floors on: the highest lot basis after put premium
     });
     return () => { live = false; };
-  }, [symbol, sharesOwned, brokerBasis]);
+  }, [symbol, sharesOwned, brokerBasis, which]);
   return basis;
 }

@@ -221,7 +221,10 @@ function StockCard({ row, th, chart, intentControl, earnings, savedNote, onSaveN
   const costAfterPremium = useCcAdjustedBasis(row.symbol, row.direction === 'Long' ? Math.abs(row.shares) : null, row.basisComplete ? row.avgCost : null);
   const resolvedCost = resolveCcBasis(costSettings, normalizeCcBasisSymbol(row.symbol) ?? row.symbol, null, costAfterPremium);
   const assignedCost = derivedEntry && resolvedCost.source === 'adjusted' ? describeAssignedCost(derivedEntry, resolvedCost.basis) : '';
-  const afterPremium = assignedCost && row.direction === 'Long' ? afterPremiumResult(row.value, resolvedCost.basis, Math.abs(row.shares)) : null;
+  // Several lots (TQQQ: 2 assignments): the result uses the share-weighted average after put premium, not the highest-lot floor the scan uses.
+  const averageAfterPremium = useCcAdjustedBasis(row.symbol, row.direction === 'Long' ? Math.abs(row.shares) : null, row.basisComplete ? row.avgCost : null, 'average');
+  const resultBasis = assignedCost ? resolvedCost.basis : resolvedCost.source === 'typed' ? null : averageAfterPremium;
+  const afterPremium = row.direction === 'Long' && resultBasis != null && row.avgCost != null && resultBasis < row.avgCost - 0.005 ? afterPremiumResult(row.value, resultBasis, Math.abs(row.shares)) : null;
   const { chip: rsiChip, atEntry, asOf: rsiAsOf } = rsiView(row, rsi, cutoff, effectiveEntryDate);
   const rsiArrow = rsi ? RSI_ARROW[rsi.direction] : null;
   const priceMove = row.basisComplete && row.avgCost != null && row.price != null && row.avgCost > 0

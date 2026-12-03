@@ -21,6 +21,11 @@ import { standaloneLongOptionLabel } from '@/lib/portfolio/positionStrategyFilte
 import { canonicalRecommendationToAction } from '@/lib/portfolio/canonicalRecommendationPresentation';
 import { CONTROL_RADIUS } from './ui/chipStyle';
 import type { ActionType, Position, PositionIntent } from '@/lib/portfolio-data/types';
+import { ccManageView } from '@/lib/portfolio/ccManage';
+import { resolveCcBasis, normalizeCcBasisSymbol } from '@/lib/ccBasis/ccBasisSettings';
+import { useCcBasisSettings } from '@/features/screener/useCcBasisSettings';
+import { useCcAdjustedBasis } from '@/features/screener/useCcAdjustedBasis';
+import { useCcVerdictFlag } from '@/features/screener/useCcVerdictFlag';
 import type { ExistingIncomeOpportunity } from './model/types';
 
 const ACTION_LABELS: Partial<Record<ActionType, string>> = { TAKE_PROFIT: 'Take Profit Now', PLACE_GTC: 'Set Profit Target', CUT_LOSSES: 'Cut Losses' };
@@ -60,6 +65,8 @@ export interface PositionCardsProps {
   netLiquidity?: number | null;
   getManagementActions?: (position: Position) => ActionType[];
   onExecute?: (position: Position, action: ActionType, initialRollMode?: 'close' | 'roll') => void;
+  /** CC-MANAGE-0001: shares held per symbol (count and broker average cost), so an open covered call can show your real result if called. */
+  shareCosts?: Record<string, { shares: number; avgCost: number | null }>;
   renderStopControl?: (position: Position) => ReactNode;
   onAnalyze?: (position: Position) => void;
   onIntentChange?: (key: string, intent: PositionIntent) => void;
@@ -75,18 +82,27 @@ export interface PositionCardsProps {
   emptyText: string;
 }
 
-export function PositionCards({ incomeOpportunities, onFindPmccShortCall, positions, order, pctOfTarget, netLiquidity, getManagementActions, onExecute, renderStopControl, onAnalyze, onIntentChange, onRefresh, renderChart, renderNote, th, emptyText }: PositionCardsProps) {
+export function PositionCards({ shareCosts, incomeOpportunities, onFindPmccShortCall, positions, order, pctOfTarget, netLiquidity, getManagementActions, onExecute, renderStopControl, onAnalyze, onIntentChange, onRefresh, renderChart, renderNote, th, emptyText }: PositionCardsProps) {
   const cards = useMemo(() => order(positions.map(p => buildPositionCard(p, { pctOfTarget: pctOfTarget(p), netLiquidity }))), [positions, order, pctOfTarget, netLiquidity]);
   // STOCK-RSI-0002 / TRADE-EVOLUTION-CARDS-0001: daily RSI of the underlying for every option card (one fetch per symbol, shared with the scans).
   // The LEAP chips still show on held LEAP calls only; every other card uses it for the RSI tile in Show detail.
   const [ccRsiCutoff] = useCcRsiCutoff();
   const rsiBySymbol = useHoldingRsi(positions.map(p => p.symbol));
   if (cards.length === 0) return <p role="status" className={`rounded-xl border ${th.border} p-6 text-center text-sm ${th.textFaint}`}>{emptyText}</p>;
-  return <div data-testid="position-cards" className="grid gap-3 lg:grid-cols-2">{cards.map(card => <CardItem key={card.key} pmccOpportunity={isLeapCall(card.position) ? incomeOpportunities?.find(o => o.kind === 'pmcc-short-call' && o.positionKey === card.position.key && !o.pairedShort && !!o.accountNumber && !!o.exactContract) : undefined} onFindPmccShortCall={onFindPmccShortCall} card={card} th={th} rsi={rsiBySymbol[card.position.symbol.trim().toUpperCase()]} cutoff={ccRsiCutoff} actions={getManagementActions?.(card.position) ?? []} onExecute={onExecute} renderStopControl={renderStopControl} onAnalyze={onAnalyze} onIntentChange={onIntentChange} onRefresh={onRefresh} renderChart={renderChart} renderNote={renderNote} />)}</div>;
+  return <div data-testid="position-cards" className="grid gap-3 lg:grid-cols-2">{cards.map(card => <CardItem key={card.key} shareCost={shareCosts?.[card.position.symbol.trim().toUpperCase()]} pmccOpportunity={isLeapCall(card.position) ? incomeOpportunities?.find(o => o.kind === 'pmcc-short-call' && o.positionKey === card.position.key && !o.pairedShort && !!o.accountNumber && !!o.exactContract) : undefined} onFindPmccShortCall={onFindPmccShortCall} card={card} th={th} rsi={rsiBySymbol[card.position.symbol.trim().toUpperCase()]} cutoff={ccRsiCutoff} actions={getManagementActions?.(card.position) ?? []} onExecute={onExecute} renderStopControl={renderStopControl} onAnalyze={onAnalyze} onIntentChange={onIntentChange} onRefresh={onRefresh} renderChart={renderChart} renderNote={renderNote} />)}</div>;
 }
 
-function CardItem({ pmccOpportunity, onFindPmccShortCall, rsi, cutoff, card, th, actions, onExecute, renderStopControl, onAnalyze, onIntentChange, onRefresh, renderChart, renderNote }: { pmccOpportunity?: ExistingIncomeOpportunity; onFindPmccShortCall?: (opportunity: ExistingIncomeOpportunity) => void; rsi?: StockRsi | null; cutoff: number; card: PositionCard; th: PositionCardsProps['th']; actions: ActionType[]; onExecute?: PositionCardsProps['onExecute']; renderStopControl?: PositionCardsProps['renderStopControl']; onAnalyze?: PositionCardsProps['onAnalyze']; onIntentChange?: PositionCardsProps['onIntentChange']; onRefresh?: () => void; renderChart?: (position: Position) => ReactNode; renderNote?: (position: Position) => ReactNode }) {
+function CardItem({ shareCost, pmccOpportunity, onFindPmccShortCall, rsi, cutoff, card, th, actions, onExecute, renderStopControl, onAnalyze, onIntentChange, onRefresh, renderChart, renderNote }: { shareCost?: { shares: number; avgCost: number | null }; pmccOpportunity?: ExistingIncomeOpportunity; onFindPmccShortCall?: (opportunity: ExistingIncomeOpportunity) => void; rsi?: StockRsi | null; cutoff: number; card: PositionCard; th: PositionCardsProps['th']; actions: ActionType[]; onExecute?: PositionCardsProps['onExecute']; renderStopControl?: PositionCardsProps['renderStopControl']; onAnalyze?: PositionCardsProps['onAnalyze']; onIntentChange?: PositionCardsProps['onIntentChange']; onRefresh?: () => void; renderChart?: (position: Position) => ReactNode; renderNote?: (position: Position) => ReactNode }) {
   const p = card.position;
+  // CC-MANAGE-0001 (New grades ON): an open covered call says hold / decide / locked loss and what each choice is worth.
+  const [verdictOn] = useCcVerdictFlag();
+  const { settings: costSettings } = useCcBasisSettings();
+  const shortCall = p.legs?.length === 1 && p.legs[0].direction === 'Short' && p.legs[0].optionType === 'C' ? p.legs[0] : null;
+  const coveredShares = shortCall && shareCost && shareCost.shares >= Math.abs(p.quantity ?? 1) * 100 ? shareCost.shares : null;
+  const adjustedCost = useCcAdjustedBasis(p.symbol, coveredShares, shareCost?.avgCost ?? null);
+  const manage = verdictOn && shortCall && coveredShares != null && !isLeapCall(p)
+    ? ccManageView({ strike: shortCall.strikePrice, stockPrice: p.stockPrice, cost: resolveCcBasis(costSettings, normalizeCcBasisSymbol(p.symbol) ?? p.symbol, null, adjustedCost).basis ?? shareCost?.avgCost ?? null, contracts: Math.abs(p.quantity ?? 1), creditPerShare: shortCall.avgOpenPrice, buybackPerShare: shortCall.currentPrice })
+    : null;
   const [detailOpen, setDetailOpen] = useState(false);
   const horizon = standaloneLongOptionLabel(p);
   const evolution = useMemo(() => buildTradeEvolution(p, { now: rsi?.rsi ?? null, atOpen: rsi ? rsiAtEntry(rsi.points, openDateOf(p))?.rsi ?? null : null }), [p, rsi]);
@@ -113,6 +129,19 @@ function CardItem({ pmccOpportunity, onFindPmccShortCall, rsi, cutoff, card, th,
             {!p.recommendation && <button type="button" onClick={() => onRefresh?.()} disabled={!onRefresh} className="text-xs underline decoration-dotted underline-offset-2 disabled:opacity-40">Refresh</button>}
           </p>
           {card.reason && <p className={`mt-1 text-xs ${th.textFaint}`}>{card.reason}</p>}
+          {manage && (
+            <div data-testid="cc-manage" className={`mt-2 rounded border p-2 text-xs ${manage.state === 'decide' ? 'border-amber-400/60' : 'border-white/15'}`}>
+              <p className="flex flex-wrap items-center gap-2"><span data-testid="cc-manage-state" className={`font-bold uppercase tracking-wider ${manage.state === 'decide' ? 'text-amber-300' : 'text-emerald-300'}`}>{manage.state === 'decide' ? 'Decide' : 'Hold'}</span>{manage.moneyness && <span className={th.textMuted}>{manage.moneyness}</span>}</p>
+              <p className={`mt-1 ${th.textMuted}`}>{manage.headline}</p>
+              {manage.state === 'decide' && (
+                <ul className="mt-1 space-y-0.5">
+                  {manage.ifCalled != null && <li data-testid="cc-manage-called">Do nothing: called away <b className={manage.ifCalled >= 0 ? SEMANTIC_TONE_CLASS.positive : SEMANTIC_TONE_CLASS.negative}>{manage.ifCalled >= 0 ? '+' : '−'}${Math.abs(manage.ifCalled).toLocaleString('en-US')}</b></li>}
+                  {manage.buyBackNet != null && <li data-testid="cc-manage-buyback">Buy to close, keep shares: <b>{manage.buyBackNet >= 0 ? '+' : '−'}${Math.abs(manage.buyBackNet).toLocaleString('en-US')} on the call</b></li>}
+                  <li>Roll: see the roll screen</li>
+                </ul>
+              )}
+            </div>
+          )}
           {card.assignment && (
             <p data-testid="card-assignment" className={`mt-1 text-xs ${th.textMuted}`}>
               Potential Assignment: {card.assignment.shares} sh{card.assignment.netPrice != null ? ` @ ${usd2(card.assignment.netPrice)} net` : ''}{card.assignment.underwaterNow != null ? <span className={SEMANTIC_TONE_CLASS.negative}>, {usd(card.assignment.underwaterNow)} now</span> : null}
