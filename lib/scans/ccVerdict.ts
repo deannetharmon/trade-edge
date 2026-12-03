@@ -70,7 +70,9 @@ export function ccVerdict(i: CcVerdictInput): CcVerdict {
   }
   const pct = ccSpreadPct(i.bid, i.ask);
   if (pct === null) {
-    return { grade: null, chips: [], hardStop: { id: 'no_quote', text: 'No usable price' }, block: null };
+    // CC-ALLCALLS-0002: say "No bid" when an ask is there but nobody is bidding (Tastytrade shows the same 0.00 bid).
+    const noBidOnly = (i.bid === null || i.bid <= 0) && i.ask !== null && i.ask > 0;
+    return { grade: null, chips: [], hardStop: { id: 'no_quote', text: noBidOnly ? 'No bid' : 'No usable price' }, block: null };
   }
 
   const chips: CcVerdictChip[] = [];

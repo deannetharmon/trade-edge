@@ -19,7 +19,7 @@ import { defaultLookupDeps } from '@/lib/tradeLookup/defaultDeps';
 import type { LookupDeps } from '@/lib/tradeLookup/loadLookup';
 import type { ChainRow } from '@/lib/tradeLookup/lookupTypes';
 import { normalizeChainRows } from '@/lib/tradeLookup/chainRows';
-import { ccDaysLabel, noBidRows, ccNoPickReason, allBelowCost, balancedPickStrike, buildCcAllRows, CC_ALL_REASON_TEXT, CC_BALANCED_POP, gapTone, rowChips, sortCcAllRows, type CcAllRow, type CcAllSortKey } from '@/lib/scans/ccAllCalls';
+import { ccDaysLabel, noBidRows, noBidWord, ccNoPickReason, allBelowCost, balancedPickStrike, buildCcAllRows, CC_ALL_REASON_TEXT, CC_BALANCED_POP, gapTone, rowChips, sortCcAllRows, type CcAllRow, type CcAllSortKey } from '@/lib/scans/ccAllCalls';
 import type { CcLot } from '@/lib/scans/ccLotLoss';
 import { ccExpirationLabel, ccStrikeLabel, ccTimingNote } from '@/lib/scans/ccGuidance';
 import { daysUntil } from '@/lib/scans/scan-utils';
@@ -191,7 +191,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
           <h2 className="text-lg font-bold tracking-wide">{symbol} · ALL CALLS</h2>
           <div className="flex items-center gap-2">
             <button type="button" data-testid="cc-verdict-toggle" aria-pressed={verdictOn} onClick={() => setVerdictOn(!verdictOn)}
-              className={`rounded border px-3 py-1 text-sm ${verdictOn ? 'border-emerald-400 text-emerald-300' : 'border-neutral-600 text-neutral-300'}`}>New grades: {verdictOn ? 'ON' : 'OFF'}</button>
+              className={`rounded border px-3 py-1 text-sm ${verdictOn ? 'border-emerald-400 bg-emerald-400 font-bold text-black' : 'border-neutral-600 text-neutral-300'}`}>New grades: {verdictOn ? 'ON' : 'OFF'}</button>
             <button type="button" onClick={onClose} data-testid="cc-all-calls-close" className="rounded border border-neutral-600 px-3 py-1 text-sm text-neutral-300">Close</button>
           </div>
         </div>
@@ -243,12 +243,12 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
           <p data-testid="cc-all-calls-balanced" className={`rounded-lg border px-3 py-2 text-sm ${balancedRow ? 'border-emerald-400 text-emerald-200' : 'border-neutral-700 text-neutral-300'}`}>
             {balancedRow
               ? `Balanced pick · ${ccStrikeLabel(balancedRow.strike)} · ${usd(balancedRow.timeValue ?? 0)} time value per contract · POP ${balancedRow.popPct}% (you keep your shares)`
-              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none passes your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : (verdictOn ? ccNoPickReason(all) : null) ?? `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
+              : `No balanced pick for this expiration. ${shared ? 'Every strike is below your cost, and none passes your other rules.' : waiting ? 'Wait for the RSI threshold.' : floorBasis === null ? 'Your cost basis is unknown.' : (verdictOn ? ccNoPickReason(all, { belowHidden: hideBelow }) : null) ?? `No call passes your rules with a POP of ${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}% (chance of keeping your shares).`}`}
           </p>
         )}
         {ready && verdictOn && floorBasis !== null && belowCostCount > 0 && (
           <button type="button" data-testid="cc-all-calls-hide-below" onClick={() => setHideBelowCost(v => !v)} aria-pressed={hideBelowCost}
-            className="rounded-lg border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300">Hide below my cost: {hideBelowCost ? 'ON' : 'OFF'} ({belowCostCount} strike{belowCostCount === 1 ? '' : 's'})</button>
+            className={`rounded-lg border px-3 py-1.5 text-sm ${hideBelowCost ? 'border-cyan-400 bg-cyan-400 font-bold text-black' : 'border-neutral-600 text-neutral-300'}`}>Hide below my cost: {hideBelowCost ? 'ON' : 'OFF'} ({belowCostCount} strike{belowCostCount === 1 ? '' : 's'})</button>
         )}
         {ready && !verdictOn && underCount > 0 && (
           <button type="button" data-testid="cc-all-calls-under" onClick={() => setShowUnder(v => !v)} aria-expanded={showUnder}
@@ -256,8 +256,8 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
         )}
         {ready && verdictOn && noBid.length > 0 && (
           <button type="button" data-testid="cc-all-nobid-toggle" aria-expanded={showNoBid} onClick={() => setShowNoBid(v => !v)}
-            className="block rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300">
-            {noBid.length} call{noBid.length === 1 ? ' has' : 's have'} no price · {showNoBid ? 'Hide them' : 'Show them'}
+            className={`block rounded-lg border px-3 py-1.5 text-sm ${showNoBid ? 'border-cyan-400 text-cyan-300' : 'border-neutral-700 text-neutral-300'}`}>
+            {noBid.length} call{noBid.length === 1 ? ' has' : 's have'} {noBidWord(noBid)} · {showNoBid ? 'Hide them' : 'Show them'}
           </button>
         )}
         {ready && visible.length > 0 && (

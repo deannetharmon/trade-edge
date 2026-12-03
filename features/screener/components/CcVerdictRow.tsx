@@ -24,7 +24,7 @@ const GRADE_MEANING = {
 export function CcGradeCell({ verdict, testId }: { verdict: CcVerdict; testId: string }) {
   const [open, setOpen] = useState(false);
   const stop = verdict.hardStop;
-  const label = stop ? (stop.id === 'no_quote' ? 'No price' : 'No shares') : GRADE_LABEL[verdict.grade ?? 'good'];
+  const label = stop ? (stop.id === 'no_quote' ? (stop.text === 'No bid' ? 'No bid' : 'No price') : 'No shares') : GRADE_LABEL[verdict.grade ?? 'good'];
   const style = stop ? 'border-red-400 bg-red-400/10 text-red-300' : GRADE_STYLE[verdict.grade ?? 'good'];
   const toggle = (e: { stopPropagation: () => void }) => { e.stopPropagation(); setOpen(v => !v); };
   return (
@@ -36,7 +36,7 @@ export function CcGradeCell({ verdict, testId }: { verdict: CcVerdict; testId: s
       {open && (
         <div role="note" className="absolute left-0 top-9 z-20 w-72 rounded-lg border border-neutral-500 bg-neutral-800 p-3 text-sm font-normal leading-snug text-neutral-100 shadow-xl" onClick={e => e.stopPropagation()}>
           {stop
-            ? <p><b>{stop.text}.</b> {stop.id === 'no_quote' ? 'This call has no two-sided price, so it cannot be sold.' : 'You have no free shares left to cover this call.'}</p>
+            ? <p><b>{stop.text}.</b> {stop.id === 'no_quote' ? (stop.text === 'No bid' ? 'Nobody is bidding for this call, so it cannot be sold.' : 'This call has no two-sided price, so it cannot be sold.') : 'You have no free shares left to cover this call.'}</p>
             : <>
                 <p><b>{label}.</b> {GRADE_MEANING[verdict.grade ?? 'good']}</p>
                 {verdict.chips.length > 0 && <ul className="mt-2 space-y-1.5">{verdict.chips.map(c => <li key={c.id}><b>{c.text}.</b> {c.why}</li>)}</ul>}

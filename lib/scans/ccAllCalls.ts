@@ -184,11 +184,17 @@ export function noBidRows(rows: ReadonlyArray<CcAllRow>): CcAllRow[] {
   return rows.filter(r => r.reasons.includes('no_quote') && !r.reasons.includes('in_the_money'));
 }
 
+/** CC-ALLCALLS-0002: "no bid" when every folded call has an ask but no bid; "no price" otherwise. */
+export function noBidWord(rows: ReadonlyArray<CcAllRow>): 'no bid' | 'no price' {
+  return rows.length > 0 && rows.every(r => (r.bid === null || r.bid <= 0) && r.ask !== null && r.ask > 0) ? 'no bid' : 'no price';
+}
+
 /**
- * CC-ALLCALLS-0001: why nothing in the balanced POP range is a pick, in plain words, from the calls that ARE in that range.
+ * CC-ALLCALLS-0001/0002: why nothing in the balanced POP range is a pick, in plain words, from the calls that ARE in that range,
+ * plus what is wrong with the priced calls above your cost. `belowHidden`: the below-cost strikes are hidden on screen.
  * Null when there is nothing useful to add (the caller keeps its own wording).
  */
-export function ccNoPickReason(rows: ReadonlyArray<CcAllRow>): string | null {
+export function ccNoPickReason(rows: ReadonlyArray<CcAllRow>, opts: { belowHidden?: boolean } = {}): string | null {
   const inRange = rows.filter(r => !r.reasons.includes('in_the_money') && r.popPct !== null && r.popPct >= CC_BALANCED_POP.lo && r.popPct <= CC_BALANCED_POP.hi);
   const range = `${CC_BALANCED_POP.lo} to ${CC_BALANCED_POP.hi}%`;
   if (inRange.length === 0) return `No call has a POP of ${range} (chance of keeping your shares) on this date.`;
@@ -196,7 +202,15 @@ export function ccNoPickReason(rows: ReadonlyArray<CcAllRow>): string | null {
   const wide = inRange.filter(r => !r.belowCost && r.reasons.includes('wide')).length;
   if (below === 0 && wide === 0) return null;
   const parts: string[] = [];
-  if (below > 0) parts.push(`${below} ${below === 1 ? 'is' : 'are'} below your cost`);
+  if (below > 0) parts.push(`${below} ${below === 1 ? 'is' : 'are'} below your cost${opts.belowHidden ? ' (hidden above)' : ''}`);
   if (wide > 0) parts.push(`${wide} ${wide === 1 ? 'has a spread' : 'have spreads'} too wide`);
-  return `${inRange.length} call${inRange.length === 1 ? ' has' : 's have'} a POP of ${range}: ${parts.join(' and ')}.`;
+  let out = `${inRange.length} call${inRange.length === 1 ? ' has' : 's have'} a POP of ${range}: ${parts.join(' and ')}.`;
+  // The priced calls above your cost sit outside the range: say so, so the two rows on screen are explained too.
+  const above = rows.filter(r => !r.reasons.includes('in_the_money') && !r.belowCost && !r.reasons.includes('no_quote') && r.popPct !== null && r.popPct > CC_BALANCED_POP.hi);
+  if (above.length > 0 && inRange.every(r => r.belowCost)) {
+    const w = above.filter(r => r.reasons.includes('wide')).length;
+    const n = above.length;
+    out += ` The ${n === 1 ? '1 call' : `${n} calls`} above your cost ${n === 1 ? 'has' : 'have'} a POP over ${CC_BALANCED_POP.hi}%${w === 0 ? '' : w === n ? (n === 1 ? ' and a wide spread' : ' and wide spreads') : ` and ${w} ${w === 1 ? 'has a wide spread' : 'have wide spreads'}`}.`;
+  }
+  return out;
 }

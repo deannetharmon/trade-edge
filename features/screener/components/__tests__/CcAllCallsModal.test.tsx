@@ -249,6 +249,19 @@ describe('CcAllCallsModal', () => {
       expect(screen.getByTestId('cc-all-nobid-toggle').textContent).toBe('2 calls have no price · Hide them');
       window.localStorage.removeItem('te-cc-verdict');
     });
+    it('CC-ALLCALLS-0002 ON: an ask with no bid reads "no bid", the grade says No bid, and active toggles are filled', async () => {
+      window.localStorage.setItem('te-cc-verdict', 'on');
+      await open(makeDeps({ legs: [leg(53, 1.4, 1.54, 0.2), leg(60, 0, 0.4, 0.05), leg(61, 0, 0.3, 0.04)] }));
+      expect(screen.getByTestId('cc-verdict-toggle').className).toContain('bg-emerald-400');
+      expect(screen.getByTestId('cc-all-calls-hide-below').className).toContain('bg-cyan-400');
+      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
+      expect(screen.getByTestId('cc-all-calls-hide-below').className).not.toContain('bg-cyan-400');
+      expect(screen.getByTestId('cc-all-nobid-toggle').textContent).toBe('2 calls have no bid · Show them');
+      await userEvent.click(screen.getByTestId('cc-all-nobid-toggle'));
+      expect(screen.getByTestId('cc-all-nobid-toggle').className).toContain('border-cyan-400');
+      expect(screen.getByTestId('cc-verdict-60').textContent).toBe('No bid?');
+      window.localStorage.removeItem('te-cc-verdict');
+    });
     it('CC-ALLCALLS-0001: with the grades OFF nothing is folded', async () => {
       window.localStorage.removeItem('te-cc-verdict');
       await open(makeDeps({ legs: [leg(53, 1.4, 1.54, 0.2), leg(60, 0, 0, 0.05)] }));

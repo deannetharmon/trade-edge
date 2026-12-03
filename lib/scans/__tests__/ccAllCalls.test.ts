@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allBelowCost, balancedPickStrike, buildCcAllRows, gapTone, rowChips, sortCcAllRows, ccDaysLabel, noBidRows, ccNoPickReason } from '../ccAllCalls';
+import { allBelowCost, balancedPickStrike, buildCcAllRows, gapTone, rowChips, sortCcAllRows, ccDaysLabel, noBidRows, ccNoPickReason, noBidWord } from '../ccAllCalls';
 import type { ChainRow } from '@/lib/tradeLookup/lookupTypes';
 
 const row = (strike: number, bid: number | null, ask: number | null, delta: number | null, oi: number | null = 500, right: 'C' | 'P' = 'C'): ChainRow => ({
@@ -154,5 +154,21 @@ describe('CC-ALLCALLS-0001', () => {
     expect(ccNoPickReason(none)).toBe('No call has a POP of 65 to 80% (chance of keeping your shares) on this date.');
     const fine = buildCcAllRows({ ...g, rows: [row(25, 0.7, 0.72, 0.3)] });
     expect(ccNoPickReason(fine)).toBeNull();
+  });
+
+  it('CC-ALLCALLS-0002: "no bid" when every folded call has an ask but no bid; otherwise "no price"', () => {
+    const g = { ...base, floorBasis: 20, lots: null, stockPrice: 22.88 };
+    const noBidOnly = noBidRows(buildCcAllRows({ ...g, rows: [row(29, 0, 0.5, 0.1), row(30, null, 0.3, 0.05)] }));
+    expect(noBidWord(noBidOnly)).toBe('no bid');
+    const mixed = noBidRows(buildCcAllRows({ ...g, rows: [row(29, 0, 0.5, 0.1), row(30, 0, 0, 0.05)] }));
+    expect(noBidWord(mixed)).toBe('no price');
+  });
+
+  it('CC-ALLCALLS-0002: the no-pick line also explains the priced calls above your cost, and says the below-cost ones are hidden', () => {
+    const g = { ...base, stockPrice: 22.79, floorBasis: 26.94, lots: null, belowCostMaxDelta: 0.9 };
+    // METU Dec 18: 24 and 25 below cost with POP 70; 27 and 28 above cost, POP 85 and 92, both wide.
+    const rows = buildCcAllRows({ ...g, rows: [row(24, 0.9, 0.95, 0.3), row(25, 0.7, 0.75, 0.3), row(27, 0.25, 0.5, 0.15), row(28, 0.05, 0.3, 0.08)] });
+    expect(ccNoPickReason(rows, { belowHidden: true })).toBe('2 calls have a POP of 65 to 80%: 2 are below your cost (hidden above). The 2 calls above your cost have a POP over 80% and wide spreads.');
+    expect(ccNoPickReason(rows)).toBe('2 calls have a POP of 65 to 80%: 2 are below your cost. The 2 calls above your cost have a POP over 80% and wide spreads.');
   });
 });
