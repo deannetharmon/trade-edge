@@ -83,9 +83,20 @@ describe('computeAdjustedBasis', () => {
     expect(computeAdjustedBasis({ ...base, transactions: tx })).toEqual({ ok: false, reason: 'PUT_HISTORY_INCOMPLETE' });
   });
 
-  it('a same-day roll with no shared order id cannot be proven, so it fails closed (a debit roll would overstate premium)', () => {
+  it('a same-day roll with no shared order id, whose old put was closed for a gain, is accepted with the premium understated (cost never too low)', () => {
+    const full = computeAdjustedBasis({ ...base, transactions: deanHistory() });
     const tx = deanHistory().map(t => (t.symbol === P82_B && t['transaction-sub-type'] === 'Sell to Open' ? { ...t, 'order-id': 'OTHER' } : t));
-    expect(computeAdjustedBasis({ ...base, transactions: tx })).toMatchObject({ ok: false, reason: 'ROLL_UNPROVABLE' });
+    const r = computeAdjustedBasis({ ...base, transactions: tx });
+    expect(r.ok).toBe(true);
+    if (r.ok && full.ok) { expect(r.basis).toBeGreaterThan(full.basis); expect(r.floorBasis).toBeGreaterThan(full.floorBasis); }
+  });
+
+  it('an unlinked buyback with no sale in the loaded history still fails closed', () => {
+    const tx = [...deanHistory(), opt('TQQQ  261120P00070000', 'Buy to Close', 1, 0.5, '2026-10-06T15:00:00.000+0000')];
+    const sale = deanHistory().find(t => t.symbol === P82_B && t['transaction-sub-type'] === 'Sell to Open');
+    const day = String(sale && sale['executed-at']).slice(0, 10);
+    const moved = tx.map(t => (t.symbol === 'TQQQ  261120P00070000' ? { ...t, 'executed-at': `${day}T15:00:00.000+0000` } : t));
+    expect(computeAdjustedBasis({ ...base, transactions: moved })).toMatchObject({ ok: false, reason: 'ROLL_UNPROVABLE' });
   });
 
   it('a losing unlinked roll (sold 2.00, bought back 3.50, re-sold 4.00) never yields a basis below the strike less true net premium', () => {

@@ -185,7 +185,17 @@ export function computeAdjustedBasis(input: AdjustedBasisInput): AdjustedBasisRe
     // New York day that any chain put was sold, and that buyback is not in the chain, the roll cannot be proven: fail closed.
     const inChain = new Set(chain);
     const chainSaleDays = new Set(sells.filter(s => inChain.has(s.symbol)).map(s => dayOf(s.tx)));
-    const unlinked = buys.find(b => !inChain.has(b.symbol) && chainSaleDays.has(dayOf(b.tx)));
+    // CC-BASIS-0002 (Alan): leaving an unlinked put out of the chain can only UNDERSTATE premium (so the cost shows higher, never lower)
+    // when that put, on its own, was closed for a gain or nothing: every contract sold was bought back, and sale minus buyback is >= 0.
+    // A put with no sale in the loaded history, a part-closed put, or a loss still fails closed.
+    const closedForGain = (sym: string): boolean => {
+      const sold = sells.filter(x => x.symbol === sym); const bought = buys.filter(x => x.symbol === sym);
+      if (sold.length === 0 || bought.length === 0) return false;
+      const soldQty = sold.reduce((n, x) => n + x.qty, 0); const boughtQty = bought.reduce((n, x) => n + x.qty, 0);
+      if (soldQty !== boughtQty) return false;
+      return sold.reduce((n, x) => n + x.cash, 0) + bought.reduce((n, x) => n + x.cash, 0) >= 0;
+    };
+    const unlinked = buys.find(b => !inChain.has(b.symbol) && chainSaleDays.has(dayOf(b.tx)) && !closedForGain(b.symbol));
     const when = (o: OptionTx) => `${String(o.symbol).trim()} x${o.qty} @ ${String(o.tx.price ?? '?')} at ${stamp(o.tx)}`;
     if (unlinked) return fail('ROLL_UNPROVABLE', `put ${String(unlinked.symbol).trim()} was bought to close on ${dayOf(unlinked.tx)}, the same day a put in this lot's chain (${Array.from(inChain).map(x => String(x).trim()).join(', ')}) was sold, but the two are not linked by one order. Bought to close: ${when(unlinked)}. Sold: ${sells.filter(x => inChain.has(x.symbol) && dayOf(x.tx) === dayOf(unlinked.tx)).map(when).join('; ')}`);
     // Each predecessor's buyback is counted once above, in its own chain entry; the successor's sale is counted in its own.
