@@ -22,6 +22,7 @@ import { canonicalRecommendationToAction } from '@/lib/portfolio/canonicalRecomm
 import { CONTROL_RADIUS } from './ui/chipStyle';
 import type { ActionType, Position, PositionIntent } from '@/lib/portfolio-data/types';
 import { ccManageView } from '@/lib/portfolio/ccManage';
+import { CcRollDialog } from './CcRollDialog';
 import { resolveCcBasis, normalizeCcBasisSymbol } from '@/lib/ccBasis/ccBasisSettings';
 import { useCcBasisSettings } from '@/features/screener/useCcBasisSettings';
 import { useCcAdjustedBasis } from '@/features/screener/useCcAdjustedBasis';
@@ -104,6 +105,7 @@ function CardItem({ shareCost, pmccOpportunity, onFindPmccShortCall, rsi, cutoff
     ? ccManageView({ strike: shortCall.strikePrice, stockPrice: p.stockPrice, cost: resolveCcBasis(costSettings, normalizeCcBasisSymbol(p.symbol) ?? p.symbol, null, adjustedCost).basis ?? shareCost?.avgCost ?? null, contracts: Math.abs(p.quantity ?? 1), creditPerShare: shortCall.avgOpenPrice, buybackPerShare: shortCall.currentPrice })
     : null;
   const [detailOpen, setDetailOpen] = useState(false);
+  const [rollOpen, setRollOpen] = useState(false);
   const horizon = standaloneLongOptionLabel(p);
   const evolution = useMemo(() => buildTradeEvolution(p, { now: rsi?.rsi ?? null, atOpen: rsi ? rsiAtEntry(rsi.points, openDateOf(p))?.rsi ?? null : null }), [p, rsi]);
   const suggested = p.recommendation ? canonicalRecommendationToAction(p.recommendation.kind) : null;
@@ -137,9 +139,14 @@ function CardItem({ shareCost, pmccOpportunity, onFindPmccShortCall, rsi, cutoff
                 <ul className="mt-1 space-y-0.5">
                   {manage.ifCalled != null && <li data-testid="cc-manage-called">Do nothing: called away <b className={manage.ifCalled >= 0 ? SEMANTIC_TONE_CLASS.positive : SEMANTIC_TONE_CLASS.negative}>{manage.ifCalled >= 0 ? '+' : '−'}${Math.abs(manage.ifCalled).toLocaleString('en-US')}</b></li>}
                   {manage.buyBackNet != null && <li data-testid="cc-manage-buyback">Buy to close, keep shares: <b>{manage.buyBackNet >= 0 ? '+' : '−'}${Math.abs(manage.buyBackNet).toLocaleString('en-US')} on the call</b></li>}
-                  <li>Roll: see the roll screen</li>
+                  <li>Roll: one order, buy back and sell a later call</li>
                 </ul>
               )}
+              <p className="mt-1.5 flex flex-wrap gap-2">
+                {shortCall && (manage.state === 'decide' || manage.state === 'hold') && <button type="button" data-testid="cc-manage-roll" onClick={() => setRollOpen(true)} className="rounded border border-purple-400/60 px-2 py-0.5 text-purple-300">Roll…</button>}
+                {actions.includes('CLOSE_ROLL') && <button type="button" data-testid="cc-manage-close" onClick={() => onExecute?.(p, 'CLOSE_ROLL', 'close')} className="rounded border border-white/25 px-2 py-0.5">Buy to close…</button>}
+              </p>
+              {rollOpen && shortCall && <CcRollDialog symbol={p.symbol} oldOcc={shortCall.symbol} oldStrike={shortCall.strikePrice} oldExpiry={p.expDate} contracts={Math.abs(p.quantity ?? 1)} hasWorkingOrder={!!p.hasGtc} cost={resolveCcBasis(costSettings, normalizeCcBasisSymbol(p.symbol) ?? p.symbol, null, adjustedCost).basis ?? shareCost?.avgCost ?? null} onClose={() => setRollOpen(false)} />}
             </div>
           )}
           {card.assignment && (

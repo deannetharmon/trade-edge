@@ -34,6 +34,9 @@ export interface CcOrderDeps {
   dryRun(payload: unknown): Promise<any>;
   /** Places the payload. Returns the broker order id. */
   place(payload: unknown): Promise<{ orderId: string }>;
+  /** CC-MANAGE-0001: a plain (non-complex) multi-leg order, used by the roll. Optional so existing fakes need no change. */
+  dryRunOrder?(payload: unknown): Promise<any>;
+  placeOrder?(payload: unknown): Promise<{ orderId: string }>;
   now(): number;
 }
 
@@ -58,7 +61,7 @@ async function accountAndToken(): Promise<{ token: string; accountNumber: string
   return { token, accountNumber };
 }
 
-async function postComplexOrder(path: 'complex-orders/dry-run' | 'complex-orders', payload: unknown): Promise<any> {
+async function postComplexOrder(path: 'complex-orders/dry-run' | 'complex-orders' | 'orders/dry-run' | 'orders', payload: unknown): Promise<any> {
   const { token, accountNumber } = await accountAndToken();
   const res = await fetch('https://api.tastytrade.com/accounts/' + accountNumber + '/' + path, {
     method: 'POST',
@@ -66,7 +69,7 @@ async function postComplexOrder(path: 'complex-orders/dry-run' | 'complex-orders
     body: JSON.stringify(payload),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(brokerErrorText(data, (path === 'complex-orders' ? 'Order failed (' : 'Dry run failed (') + res.status + ')'));
+  if (!res.ok) throw new Error(brokerErrorText(data, (path === 'complex-orders' || path === 'orders' ? 'Order failed (' : 'Dry run failed (') + res.status + ')'));
   return data;
 }
 
@@ -100,6 +103,15 @@ export const defaultCcOrderDeps: CcOrderDeps = {
   async place(payload) {
     const data = await postComplexOrder('complex-orders', payload);
     const id = data && data.data && ((data.data['complex-order'] && data.data['complex-order'].id) || (data.data.order && data.data.order.id));
+    return { orderId: String(id == null ? 'submitted' : id) };
+  },
+  async dryRunOrder(payload) {
+    const data = await postComplexOrder('orders/dry-run', payload);
+    return data && data.data;
+  },
+  async placeOrder(payload) {
+    const data = await postComplexOrder('orders', payload);
+    const id = data && data.data && data.data.order && data.data.order.id;
     return { orderId: String(id == null ? 'submitted' : id) };
   },
   now() {
