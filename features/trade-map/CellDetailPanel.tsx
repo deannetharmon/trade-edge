@@ -24,6 +24,18 @@ const signed = (v: number, digits: number) => `${v < 0 ? '-' : '+'}${Math.abs(v)
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const priceText = (p: number) => (p % 1 === 0 ? p.toFixed(0) : p.toFixed(2));
 
+/** OPTMAP-0001 S4b: a dollar change in P/L, green with an up arrow when it helps, red with a down arrow when it hurts. */
+function MoveStat({ th, label, change }: { th: any; label: string; change: number }) {
+  const helps = change >= 0.5, hurts = change <= -0.5;
+  const tone = helps ? 'text-emerald-400' : hurts ? 'text-rose-400' : th.text;
+  return (
+    <div className="flex flex-col gap-0.5" data-testid="move-row">
+      <div className={`text-[10px] tracking-wider ${th.textFaint}`}>{label}</div>
+      <div className={`text-sm font-semibold ${tone}`}>{helps ? '▲ ' : hurts ? '▼ ' : ''}{money0(change)}</div>
+    </div>
+  );
+}
+
 function Stat({ th, label, value, sub, tone }: { th: any; label: string; value: string; sub: string; tone?: 'good' | 'bad' }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -50,6 +62,14 @@ export default function CellDetailPanel({ th, detail, selected, movePct, onClear
         <span className={`text-xs ${th.textFaint}`}>{move}{when}</span>
         {selected && <button type="button" onClick={onClear} className="ml-auto text-xs text-[var(--accent,#3b82f6)] underline decoration-dotted">Clear (Esc)</button>}
       </div>
+      {detail.moves && detail.moves.some((m) => m.change != null) && (
+        <div data-testid="what-moves" className="flex flex-col gap-1.5">
+          <div className={`text-[10px] tracking-wider ${th.textFaint}`}>WHAT MOVES MY P/L</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {detail.moves.map((m) => (m.change == null ? null : <MoveStat key={m.key} th={th} label={m.label} change={m.change} />))}
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
         <Stat th={th} label="P/L" value={money0(detail.pl)} sub={detail.plPctOfPremium == null ? '' : `${detail.plPctOfPremium >= 0 ? '' : '-'}${Math.abs(detail.plPctOfPremium).toFixed(0)}% of premium`} tone={detail.pl >= 0 ? 'good' : 'bad'} />
         <Stat th={th} label="CHANCE OF PROFIT" value={detail.chanceOfProfit == null ? '—' : `${Math.round(detail.chanceOfProfit * 100)}%`} sub={detail.chanceOfProfit == null ? 'result is final at expiration' : 'from here, at expiration'} />

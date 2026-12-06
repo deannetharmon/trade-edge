@@ -9,6 +9,7 @@ import { bsGreeks, positionGreeksAt, type Greeks } from './greeks';
 import { chanceOfProfit } from './pop';
 import { daysBetween, DAYS_PER_YEAR } from './pricing';
 import { expirationsOf, netDebit as netDebitOf, type TradeLeg } from './strategyLegs';
+import { whatMoves, type WhatMoves } from './whatMoves';
 
 export interface LegDelta { side: 'long' | 'short'; right: 'C' | 'P' | 'S'; strike: number; delta: number }
 
@@ -26,6 +27,8 @@ export interface CellDetail {
   chanceOfProfit: number | null;
   greeks: Greeks;
   legs: LegDelta[];
+  /** OPTMAP-0001 S4b: dollar change in P/L for a stock move up/down, +1 IV point and one more day; null if the scenario cannot be repriced. */
+  moves: WhatMoves | null;
 }
 
 export function cellDetail(
@@ -67,5 +70,6 @@ export function cellDetail(
     chanceOfProfit: pop,
     greeks,
     legs: legDeltas,
+    moves: whatMoves(legs, price, dateIso, params),
   };
 }

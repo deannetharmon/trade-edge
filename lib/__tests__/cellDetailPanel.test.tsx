@@ -37,6 +37,20 @@ describe('CellDetailPanel', () => {
     expect(screen.queryByText('Clear (Esc)')).toBeNull();
     expect(screen.getByText('Today at $46.76')).toBeTruthy();
   });
+  it('shows the dollar what-ifs with arrows and colors; the Greek tiles stay neutral', () => {
+    const d = cellDetail(legs, 45, '2026-12-11', '2026-11-17', DEFAULT_PRICING_PARAMS, 1.2)!;
+    const { container } = render(<CellDetailPanel th={th} detail={d} selected movePct={-3.8} onClear={() => {}} />);
+    expect(screen.getByText('WHAT MOVES MY P/L')).toBeTruthy();
+    expect(screen.getAllByTestId('move-row').length).toBe(4);
+    expect(screen.getByText('IV +1 pt')).toBeTruthy();
+    expect(screen.getByText('1 day later')).toBeTruthy();
+    // a credit spread: time passing helps (green up arrow); a falling stock hurts (red down arrow)
+    expect(container.querySelectorAll('.text-emerald-400').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('.text-rose-400').length).toBeGreaterThan(0);
+    for (const label of ['DELTA', 'GAMMA', 'THETA', 'VEGA']) {
+      expect(screen.getByText(label).nextElementSibling!.className).not.toMatch(/emerald|rose/);
+    }
+  });
   it('at expiration the chance of profit is a dash, not a number', () => {
     const d = cellDetail(legs, 43, exp, '2026-11-17', DEFAULT_PRICING_PARAMS, 1.2)!;
     render(<CellDetailPanel th={th} detail={d} selected movePct={0} onClear={() => {}} />);
