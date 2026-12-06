@@ -21,7 +21,7 @@ describe('CellDetailPanel', () => {
     const d = cellDetail(legs, 45, '2026-12-11', '2026-11-17', DEFAULT_PRICING_PARAMS, 1.2)!;
     render(<CellDetailPanel th={th} detail={d} selected movePct={-3.8} onClear={() => {}} />);
     expect(screen.getByText('If the stock is $45 on Dec 11')).toBeTruthy();
-    for (const label of ['P/L', 'CHANCE OF PROFIT', 'DELTA', 'GAMMA', 'THETA', 'VEGA']) expect(screen.getByText(label)).toBeTruthy();
+    for (const label of ['P/L', 'CHANCE OF PROFIT', 'DIRECTION Δ', 'GAMMA RISK Γ', 'INCOME Θ', 'VOLATILITY V']) expect(screen.getByText(label)).toBeTruthy();
     expect(screen.getByText(/Short 45 put · delta/)).toBeTruthy();
     expect(screen.getByText(/-3\.8% from now/)).toBeTruthy();
     expect(screen.getByText(/24 days from now · 7 days left to expiration/)).toBeTruthy();
@@ -47,7 +47,7 @@ describe('CellDetailPanel', () => {
     // a credit spread: time passing helps (green up arrow); a falling stock hurts (red down arrow)
     expect(container.querySelectorAll('.text-emerald-400').length).toBeGreaterThan(0);
     expect(container.querySelectorAll('.text-rose-400').length).toBeGreaterThan(0);
-    for (const label of ['DELTA', 'GAMMA', 'THETA', 'VEGA']) {
+    for (const label of ['DIRECTION Δ', 'GAMMA RISK Γ', 'INCOME Θ', 'VOLATILITY V']) {
       expect(screen.getByText(label).nextElementSibling!.className).not.toMatch(/emerald|rose/);
     }
   });

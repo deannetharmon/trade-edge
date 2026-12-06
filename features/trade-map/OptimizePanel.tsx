@@ -80,10 +80,10 @@ function SelectedDetail({ p, c }: { p: OptimizePanelProps; c: SpreadCandidate })
         <>
           <div className={`text-[10px] tracking-wider ${th.textFaint}`}>POSITION GREEKS TODAY</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat th={th} label="DELTA" value={sgn(p.greeks.delta, 1)} sub="shares equivalent" />
-            <Stat th={th} label="GAMMA" value={p.greeks.gamma.toFixed(2)} sub="delta change per $1" />
-            <Stat th={th} label="THETA" value={`${p.greeks.theta < 0 ? '-' : '+'}$${Math.abs(p.greeks.theta).toFixed(2)}`} sub="per day" />
-            <Stat th={th} label="VEGA" value={`${p.greeks.vega < 0 ? '-' : '+'}$${Math.abs(p.greeks.vega).toFixed(2)}`} sub="per IV point" />
+            <Stat th={th} label="DIRECTION Δ" value={sgn(p.greeks.delta, 1)} sub="shares equivalent" />
+            <Stat th={th} label="GAMMA RISK Γ" value={p.greeks.gamma.toFixed(2)} sub="delta change per $1" />
+            <Stat th={th} label="INCOME Θ" value={`${p.greeks.theta < 0 ? '-' : '+'}$${Math.abs(p.greeks.theta).toFixed(2)}`} sub="per day" />
+            <Stat th={th} label="VOLATILITY V" value={`${p.greeks.vega < 0 ? '-' : '+'}$${Math.abs(p.greeks.vega).toFixed(2)}`} sub="per IV point" />
           </div>
         </>
       )}

@@ -35,7 +35,7 @@ describe('OptimizePanel', () => {
     expect(text).toContain('$355');        // max loss = (5 - 1.45) * 100
     expect(text).toContain('+$73');        // 50% of credit
     expect(text).toContain('-$145');       // stop
-    for (const g of ['DELTA', 'GAMMA', 'THETA', 'VEGA']) expect(text).toContain(g);
+    for (const g of ['DIRECTION Δ', 'GAMMA RISK Γ', 'INCOME Θ', 'VOLATILITY V']) expect(text).toContain(g);
   });
   it('bear call spread: breakeven is above the short strike', () => {
     const c = { ...cand(50, 55, 1.5, 70, 40), strategy: 'BCS' } as SpreadCandidate;

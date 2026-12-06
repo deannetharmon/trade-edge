@@ -270,6 +270,8 @@ import { ExitWalkHost, ExitWalkProvider } from '@/components/portfolio/ExitWalkP
 import { PortfolioModeGateNotice } from '@/components/portfolio-mode/PortfolioModeGateNotice';
 import { assertLiveContextReady } from '@/lib/portfolio-mode/guardrails';
 import { classifyTrendFromCloses } from '@/lib/portfolio/trendClassification';
+import WhatMovesBlock from '@/components/WhatMovesBlock';
+import { portfolioWhatMoves } from '@/lib/portfolio/whatMovesFromGreeks';
 import type {
   Position, PositionLeg, PendingOrder, PositionSnapshot, TrendResult, PriceSupportAnalysis, Recommendation, ActionType, PositionIntent,
 } from '@/lib/portfolio-data/types';
@@ -5202,6 +5204,9 @@ function PortfolioGreeksDashboard({ positions, th }: { positions: Position[]; th
             </p>
           </div>
         ))}
+      </div>
+      <div className={`px-4 py-3 border-t ${th.border}`}>
+        <WhatMovesBlock th={th} rows={portfolioWhatMoves(positions)} />
       </div>
     </div>
   );
