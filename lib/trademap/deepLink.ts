@@ -17,6 +17,8 @@ export interface TradeMapPrefill {
   longStrike?: number;
   /** Spread width in strike steps. */
   width?: number;
+  /** OPTMAP-0001 S4e: expiration of the long LEAP in a two-expiration strategy (PMCC); `expiry` stays the short call's. */
+  longExpiry?: string;
 }
 
 export function parseTradeMapParams(search: string): TradeMapPrefill {
@@ -32,6 +34,8 @@ export function parseTradeMapParams(search: string): TradeMapPrefill {
   if (Number.isFinite(strike) && strike > 0) out.strike = strike;
   const long = parseFloat(q.get('long') ?? '');
   if (Number.isFinite(long) && long > 0) out.longStrike = long;
+  const longExpiry = q.get('longExpiry');
+  if (longExpiry && /^\d{4}-\d{2}-\d{2}$/.test(longExpiry)) out.longExpiry = longExpiry;
   const width = Number(q.get('width') ?? 'x');
   if (Number.isInteger(width) && width >= 1 && width <= 10) out.width = width;
   return out;
@@ -45,6 +49,7 @@ export function buildTradeMapUrl(p: TradeMapPrefill): string {
   if (p.strike != null) q.set('strike', String(p.strike));
   if (p.longStrike != null) q.set('long', String(p.longStrike));
   if (p.width != null) q.set('width', String(p.width));
+  if (p.longExpiry) q.set('longExpiry', p.longExpiry);
   const s = q.toString();
   return s ? `/trade-map?${s}` : '/trade-map';
 }
