@@ -72,7 +72,11 @@ function money(v: number | null): string {
   return `${v < 0 ? '-' : ''}$${Math.round(Math.abs(v)).toLocaleString('en-US')}`;
 }
 
-export default function TradeMapView({ theme }: { theme: Theme }) {
+/**
+ * `prefill` opens the map on a given trade without reading the page address, so the screener can embed it inside a covered-call
+ * card (CC-VISIBILITY-0001 item 1e). `embedded` is display only: no symbol box and no Send. Without these props the page behaves as before.
+ */
+export default function TradeMapView({ theme, prefill, embedded = false }: { theme: Theme; prefill?: TradeMapPrefill; embedded?: boolean }) {
   const th = THEMES[theme];
   const [symbolInput, setSymbolInput] = useState('SPY');
   const [symbol, setSymbol] = useState<string | null>(null);
@@ -166,7 +170,7 @@ export default function TradeMapView({ theme }: { theme: Theme }) {
 
   // Open prefilled from a link (/trade-map?symbol=...).
   useEffect(() => {
-    const pre = parseTradeMapParams(window.location.search);
+    const pre = prefill ?? parseTradeMapParams(window.location.search);
     if (pre.symbol) { setSymbolInput(pre.symbol); load(pre); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -459,8 +463,8 @@ export default function TradeMapView({ theme }: { theme: Theme }) {
   return (
     <div className="flex flex-col gap-4">
       <div className={`${th.card} ${th.border} border rounded-lg p-3 flex flex-wrap items-center gap-3`}>
-        <input value={symbolInput} onChange={e => setSymbolInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(); }} className={`${sel} w-24 uppercase`} aria-label="Symbol" />
-        <button onClick={() => load()} disabled={loading} className={chip(true)}>{loading ? 'Loading…' : 'Load'}</button>
+        {!embedded && <input value={symbolInput} onChange={e => setSymbolInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(); }} className={`${sel} w-24 uppercase`} aria-label="Symbol" />}
+        {!embedded && <button onClick={() => load()} disabled={loading} className={chip(true)}>{loading ? 'Loading…' : 'Load'}</button>}
         {symbol && underlying && <span className={`text-sm font-semibold ${th.text}`}>{symbol} ${underlying.price.toFixed(2)}</span>}
         {symbol && underlying && headerRsi && (
           <span className={`text-xs ${th.textFaint}`} title="RSI(14) on completed bars. D = daily, W = weekly. Same numbers as the screener cards.">
@@ -602,7 +606,7 @@ export default function TradeMapView({ theme }: { theme: Theme }) {
                 <button onClick={() => setView('graph')} className={chip(view === 'graph')}>Graph</button>
                 <span className="w-3" />
                 {DISPLAY_MODES.filter(m => PRIMARY_MODES.indexOf(m.id) >= 0).map(m => <button key={m.id} onClick={() => setMode(m.id)} className={chip(mode === m.id)}>{m.label}</button>)}
-                {sendSupported(strategy) && (
+                {!embedded && sendSupported(strategy) && (
                   <button onClick={() => setSendOpen(true)} disabled={blockers.length > 0} title={blockers.join(' ') || 'Review, validate with the broker, then place'} className={`${chip(true)} ml-auto disabled:opacity-40`}>Send…</button>
                 )}
               </div>

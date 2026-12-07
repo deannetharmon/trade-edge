@@ -1,0 +1,161 @@
+// lib/scans/ccCardView.ts
+
+// CC-VISIBILITY-0001 card spec (mock v5). Pure; no React, no I/O. Turns the scan's grid and blocked list into what the card shows:
+// the Start here sentences, the grouped rows, and the Details numbers (expiry results, sell-again table). Every figure on a row
+// comes from that row's own call; unknown inputs show as null (the view prints a dash), never a guess.
+
+import type { CcGrid, CcGridCell } from './ccGridTypes';
+import type { CcBlockedCall, CcBlockedReason } from './ccBlocked';
+import { ccBucket, netIfCalledDollars } from './ccPickRule';
+import { ccPriceGapPct, ccExpirationLabel } from './ccGuidance';
+import { premiumOverTime, type CcPremiumOverTime } from './ccPremiumOverTime';
+
+export type CcGapGrade = 'Good' | 'OK' | 'Poor';
+export const ccGapGrade = (gapPct: number | null): CcGapGrade | null => (gapPct === null ? null : gapPct <= 5 ? 'Good' : gapPct <= 10 ? 'OK' : 'Poor');
+
+export interface CcCardRow {
+  key: string;
+  expiration: string;
+  dte: number;
+  strike: number;
+  /** Dollars collected for the contracts at the mid. */
+  collect: number;
+  /** Dollars net if called away (profit positive, loss negative); null when the cost basis is unknown. */
+  net: number | null;
+  /** The option's own delta, 0..1. Never derived. */
+  chance: number;
+  /** Roughly 1 in N, from the delta. */
+  oneIn: number | null;
+  gapPct: number | null;
+  grade: CcGapGrade | null;
+  headsUp: string;
+  cell: CcGridCell;
+}
+
+export const CC_BLOCKED_TEXT: Record<CcBlockedReason, string> = {
+  'no-market': 'Nobody trades this call (no open interest).',
+  'no-quote': 'No usable price (one side missing).',
+  'crossed-quote': 'The price is crossed (bid above ask).',
+  'no-delta': 'No chance-of-assignment figure from the broker.',
+};
+
+export interface CcCardModel {
+  /** Calls that come out even or ahead if called away, best pay first. */
+  ahead: CcCardRow[];
+  /** Calls that lose money if called away, smallest loss first. */
+  loss: CcCardRow[];
+  /** Calls with no cost basis: shown, net is a dash. */
+  unknownCost: CcCardRow[];
+  blocked: Array<CcBlockedCall & { why: string }>;
+  blockedTotal: number;
+  /** Calls the scan left out of the list, counted so nothing disappears silently. */
+  leftOut: { inTheMoney: number; farOtm: number; earnings: number; truncated: number };
+}
+
+const oneInOf = (d: number) => (d > 0 && d <= 1 ? Math.max(1, Math.round(1 / d)) : null);
+
+export function ccHeadsUp(r: { grade: CcGapGrade | null; gapPct: number | null; net: number | null; thinOi: boolean }): string {
+  const bits: string[] = [];
+  if (r.net !== null && r.net < 0) bits.push(`You lose $${Math.abs(Math.round(r.net))} if it is called.`);
+  if (r.grade === 'Poor' && r.gapPct !== null) bits.push(`Wide price gap (${Math.round(r.gapPct)}%): start at the mid price.`);
+  else if (r.grade === 'Good') bits.push('Tight price gap.');
+  else if (r.grade === 'OK') bits.push('Price gap is fine.');
+  if (r.thinOi) bits.push('Few traders on this call.');
+  return bits.join(' ') || 'No notes.';
+}
+
+export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[]; total: number } | null): CcCardModel {
+  const shares = Math.max(1, grid.contracts) * 100;
+  const ahead: CcCardRow[] = [];
+  const loss: CcCardRow[] = [];
+  const unknownCost: CcCardRow[] = [];
+  for (const cell of grid.cells) {
+    const net = grid.basis === null ? null : netIfCalledDollars(cell.strike, cell.premiumPerShare, grid.basis, shares);
+    const gapPct = ccPriceGapPct(cell.bid, cell.ask);
+    const grade = ccGapGrade(gapPct);
+    const row: CcCardRow = {
+      key: `${cell.expiration}|${cell.strike}`, expiration: cell.expiration, dte: cell.dte, strike: cell.strike,
+      collect: cell.premiumTotal, net, chance: cell.delta, oneIn: oneInOf(cell.delta), gapPct, grade,
+      headsUp: ccHeadsUp({ grade, gapPct, net, thinOi: cell.thinOi }), cell,
+    };
+    const bucket = ccBucket({ strike: cell.strike, bid: cell.bid, mid: cell.premiumPerShare, openInterest: cell.openInterest, costBasis: grid.basis });
+    if (bucket === 'NO_LOSS') ahead.push(row);
+    else if (bucket === 'LOSS') loss.push(row);
+    else if (bucket === 'UNKNOWN_COST') unknownCost.push(row);
+    // NOT_ORDERABLE cells are not listed as sellable; the blocked list carries those with reasons.
+  }
+  ahead.sort((a, b) => b.collect - a.collect || a.dte - b.dte);
+  loss.sort((a, b) => (b.net ?? 0) - (a.net ?? 0) || a.dte - b.dte);
+  const calls = (blocked?.calls ?? []).map(c => ({ ...c, why: CC_BLOCKED_TEXT[c.reason] }));
+  return {
+    ahead, loss, unknownCost, blocked: calls, blockedTotal: blocked?.total ?? calls.length,
+    leftOut: { inTheMoney: grid.left.inTheMoney, farOtm: grid.left.farOtm, earnings: grid.left.earnings, truncated: grid.left.truncated },
+  };
+}
+
+// ── Start here ──────────────────────────────────────────────────────────────────
+const money = (n: number) => `$${Math.round(Math.abs(n)).toLocaleString('en-US')}`;
+const strikeText = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const chanceText = (r: CcCardRow) => (r.oneIn !== null ? `roughly 1 in ${r.oneIn} chance it is called` : 'chance of being called unknown');
+
+/** One plain sentence per call: what it pays, when it expires, what you net if called. */
+export function ccStartSentence(r: CcCardRow): string {
+  const when = `${ccExpirationLabel(r.expiration)}, ${r.dte} days`;
+  const net = r.net === null ? 'net if called: cost unknown' : r.net >= 0 ? `if called you net ${money(r.net)} profit` : `if called you lose ${money(r.net)}`;
+  return `${strikeText(r.strike)} call: pays ${money(r.collect)} (expires ${when}); ${net}; ${chanceText(r)}.`;
+}
+
+export interface CcStartHere {
+  holding: string;
+  lines: string[];
+  /** Key of the row to tag "Screener pick", when the scan's pick is in the list. */
+  pickKey: string | null;
+}
+
+export function buildCcStartHere(model: CcCardModel, i: { symbol: string; shares: number; basis: number | null; price: number | null; pick?: { expiration: string; strike: number } | null }): CcStartHere {
+  const down = i.basis !== null && i.price !== null ? (i.price - i.basis) * i.shares : null;
+  const holding = `You own ${i.shares} ${i.symbol}${i.basis !== null ? ` at ${'$' + i.basis.toFixed(2)}` : ''}${i.price !== null ? `, now ${'$' + i.price.toFixed(2)}` : ''}${down === null ? '' : down < 0 ? `, down ${money(down)}` : `, up ${money(down)}`}.`;
+  const lines: string[] = [];
+  const pickRow = i.pick ? [...model.ahead, ...model.loss, ...model.unknownCost].find(r => r.expiration === i.pick!.expiration && r.strike === i.pick!.strike) ?? null : null;
+  const aheadTop = [pickRow && pickRow.net !== null && pickRow.net >= 0 ? pickRow : null, ...model.ahead].filter((r, k, a): r is CcCardRow => r !== null && a.indexOf(r) === k).slice(0, 2);
+  for (const r of aheadTop) lines.push(ccStartSentence(r));
+  if (aheadTop.length === 0 && model.loss.length > 0) lines.push('No call comes out even or ahead if it is called away.');
+  const bestLoss = model.loss.reduce<CcCardRow | null>((b, r) => (b === null || r.collect > b.collect ? r : b), null);
+  if (bestLoss) lines.push(`Pays more, but loses money if called: ${ccStartSentence(bestLoss)}`);
+  if (model.ahead.length + model.loss.length + model.unknownCost.length === 0) lines.push('No call in this window can be sold.');
+  return { holding, lines, pickKey: pickRow ? pickRow.key : null };
+}
+
+// ── Details ─────────────────────────────────────────────────────────────────────
+export interface CcExpiryResult { price: number; called: boolean; net: number | null }
+
+/** Where the stock ends up on expiry and what you net, for this one call. */
+export function ccExpiryResults(i: { strike: number; premiumPerShare: number; basis: number | null; shares: number; prices?: number[] }): CcExpiryResult[] {
+  const prices = i.prices ?? [i.strike + 3, i.strike + 1, i.strike, i.strike - 2, i.strike - 3, i.strike - 5].filter(p => p > 0);
+  return prices.map(p => {
+    const called = p >= i.strike;
+    const stockEnd = called ? i.strike : p;
+    const net = i.basis === null ? null : Math.round(((stockEnd - i.basis) * i.shares + i.premiumPerShare * i.shares) * 100) / 100;
+    return { price: p, called, net };
+  });
+}
+
+export interface CcSellAgainRow { sales: number; endsOn: string; totalPremium: number; costBasisAfter: number; stillUnderWater: number; recovered: boolean }
+export interface CcSellAgain { summary: CcPremiumOverTime; rows: CcSellAgainRow[]; sentence: string }
+
+const addDays = (iso: string, days: number): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  return t.toISOString().slice(0, 10);
+};
+
+/** Sell the same call again every `dte` days. Dates are today + k x dte. An estimate: same mid, flat stock, no exercise. */
+export function ccSellAgain(i: { today: string; cost: number | null; price: number | null; mid: number; dte: number; shares?: number }): CcSellAgain | null {
+  const o = premiumOverTime({ cost: i.cost, price: i.price, mid: i.mid, dte: i.dte, shares: i.shares });
+  if (o === null) return null;
+  const rows = o.steps.map(s => ({ sales: s.sales, endsOn: addDays(i.today, s.sales * i.dte), totalPremium: s.totalPremium, costBasisAfter: s.costBasisAfter, stillUnderWater: s.stillUnderWater, recovered: s.recovered }));
+  const sentence = o.salesToRecover === null
+    ? `Each sale pays ${money(o.premiumPerSale)} every ${i.dte} days (about ${money(o.perDay)} a day).`
+    : `About ${o.salesToRecover} sales (${Math.round(o.salesToRecover * i.dte)} days) to bring your cost down to today's price, at ${money(o.premiumPerSale)} per sale every ${i.dte} days.`;
+  return { summary: o, rows, sentence };
+}

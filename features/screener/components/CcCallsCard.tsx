@@ -1,0 +1,167 @@
+'use client';
+
+// features/screener/components/CcCallsCard.tsx
+// CC-VISIBILITY-0001 card spec (mock v5). One plain answer first (Start here), then every call in one table grouped by what
+// you net if it is called away, then Details inside the card (embedded Trade Map, where the stock ends up, sell-again).
+// Every dollar figure sits next to its days. Every figure belongs to its own row's strike. Unknown values show a dash.
+// Display only: Sell hands the call to the existing order path. Nothing here places an order.
+
+import { useMemo, useState } from 'react';
+import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
+import type { CcBlockedCall } from '@/lib/scans/ccBlocked';
+import { buildCcCardModel, buildCcStartHere, ccExpiryResults, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
+import { ccExpirationLabel } from '@/lib/scans/ccGuidance';
+import TradeMapView from '@/features/trade-map/TradeMapView';
+import type { Theme as MapTheme } from '@/lib/theme';
+
+interface Theme { border: string; text: string; textMuted: string; textFaint: string; label?: string }
+
+const money = (n: number) => `$${Math.round(Math.abs(n)).toLocaleString('en-US')}`;
+const signed = (n: number) => `${n < 0 ? '-' : '+'}${money(n)}`;
+const strikeText = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const todayIso = () => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const COLS = 'grid grid-cols-[1.1fr_1fr_1.3fr_0.9fr_1.8fr_auto] gap-x-3 items-start';
+
+export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSell, pickKey: pickOverride, pick, rsiLine }: {
+  grid: CcGrid; blocked?: { calls: CcBlockedCall[]; total: number } | null; symbol: string; shares: number;
+  th: Theme; themeName: MapTheme;
+  /** The scan's own pick (expiration and strike), tagged "Screener pick". */
+  pick?: { expiration: string; strike: number } | null;
+  pickKey?: string | null;
+  /** One advisory sentence about timing (RSI). Never blocks Sell. */
+  rsiLine?: string | null;
+  /** Sell hands this call to the existing order path. Omit to hide the buttons. */
+  onSell?: (cell: CcGridCell) => void;
+}) {
+  const model = useMemo(() => buildCcCardModel(grid, blocked), [grid, blocked]);
+  const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.stockPrice, pick]);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [showBlocked, setShowBlocked] = useState(false);
+  const pickKey = pickOverride ?? start.pickKey;
+  const today = useMemo(todayIso, []);
+
+  const details = (r: CcCardRow) => {
+    const results = ccExpiryResults({ strike: r.strike, premiumPerShare: r.cell.premiumPerShare, basis: grid.basis, shares });
+    const again = ccSellAgain({ today, cost: grid.basis, price: grid.stockPrice, mid: r.cell.premiumPerShare, dte: r.dte, shares });
+    const label = `${strikeText(r.strike)} call, expires ${ccExpirationLabel(r.expiration)} (${r.dte} days)`;
+    return (
+      <div data-testid="cc-card-details" className={`mt-2 space-y-3 rounded-lg border ${th.border} p-3`} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <p className={`text-[12px] font-bold ${th.text}`}>Details: {label}</p>
+          <button type="button" onClick={() => setOpenKey(null)} className={`text-[11px] underline ${th.textFaint}`}>Close</button>
+        </div>
+        <div data-testid="cc-card-trademap">
+          <TradeMapView theme={themeName} embedded prefill={{ symbol, strategy: 'cc', expiry: r.expiration, strike: r.strike }} />
+        </div>
+        <div>
+          <p className={`text-[12px] font-bold ${th.text}`}>1. Where {symbol} ends up on {ccExpirationLabel(r.expiration)}, and what you net ({strikeText(r.strike)} call, {r.dte} days)</p>
+          <table className="mt-1 w-full text-[12px]">
+            <thead><tr className={th.textFaint}><th className="text-left font-medium">{symbol} price on expiry</th><th className="text-left font-medium">Called away?</th><th className="text-right font-medium">You net</th></tr></thead>
+            <tbody>
+              {results.map(x => (
+                <tr key={x.price} className={th.textMuted}>
+                  <td>{strikeText(x.price)}</td><td>{x.called ? 'Yes, shares sold' : 'No, you keep them'}</td>
+                  <td className={`text-right font-semibold ${x.net === null ? '' : x.net >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{x.net === null ? '—' : `${signed(x.net)} ${x.net >= 0 ? 'profit' : 'loss'}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {again && (
+          <div>
+            <p className={`text-[12px] font-bold ${th.text}`}>2. If you sell this same {strikeText(r.strike)} call again every {r.dte} days (an estimate: same price, stock stays put, not called)</p>
+            <table className="mt-1 w-full text-[12px]">
+              <thead><tr className={th.textFaint}><th className="text-left font-medium">Sales</th><th className="text-left font-medium">Ends about</th><th className="text-right font-medium">Total collected</th><th className="text-right font-medium">Cost per share</th><th className="text-right font-medium">Still under water</th></tr></thead>
+              <tbody>
+                {again.rows.map(x => (
+                  <tr key={x.sales} className={th.textMuted}>
+                    <td>{x.sales}</td><td>{ccExpirationLabel(x.endsOn)}</td><td className="text-right">{money(x.totalPremium)}</td>
+                    <td className="text-right">${x.costBasisAfter.toFixed(2)}</td><td className="text-right">{x.recovered ? 'Recovered' : money(x.stillUnderWater)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className={`mt-1 text-[11px] ${th.textFaint}`}>{again.sentence}</p>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const row = (r: CcCardRow) => {
+    const open = openKey === r.key;
+    const gradeTone = r.grade === 'Poor' ? 'text-amber-300' : r.grade === 'OK' ? 'text-yellow-300' : 'text-emerald-400';
+    return (
+      <div key={r.key} data-testid="cc-card-row" className={`border-t ${th.border} py-2`}>
+        <div className={`${COLS} text-[12px]`}>
+          <div className={th.text}>
+            <span className="font-bold">{strikeText(r.strike)} call</span>
+            {pickKey === r.key && <span data-testid="cc-card-pick" className="ml-1.5 rounded border border-cyan-500 px-1 text-[10px] font-bold text-cyan-300">Screener pick</span>}
+            <div className={th.textFaint}>expires {ccExpirationLabel(r.expiration)}, {r.dte} days</div>
+          </div>
+          <div className={th.text}><span className="font-semibold">{money(r.collect)}</span><div className={th.textFaint}>collected now, for {r.dte} days</div></div>
+          <div>
+            {r.net === null ? <span className={th.textFaint}>— (cost unknown)</span> : (
+              <><span className={`font-semibold ${r.net >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{signed(r.net)} {r.net >= 0 ? 'profit' : 'loss'}</span>
+                <div className={th.textFaint}>if called on {ccExpirationLabel(r.expiration)}</div></>
+            )}
+          </div>
+          <div className={th.text}>{Math.round(r.chance * 100)}%<div className={th.textFaint}>{r.oneIn !== null ? `roughly 1 in ${r.oneIn}` : ''}</div></div>
+          <div className={th.textMuted}>{r.grade && <span className={`font-semibold ${gradeTone}`}>{r.grade}. </span>}{r.headsUp}</div>
+          <div className="flex gap-1.5">
+            {onSell && <button type="button" data-testid="cc-card-sell" onClick={e => { e.stopPropagation(); onSell(r.cell); }} className="rounded-lg border border-cyan-500 px-2.5 py-1 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell</button>}
+            <button type="button" data-testid="cc-card-details-btn" aria-expanded={open} onClick={e => { e.stopPropagation(); setOpenKey(open ? null : r.key); }} className={`rounded-lg border ${th.border} px-2.5 py-1 text-[11px] font-bold ${th.textMuted}`}>{open ? 'Close' : 'Details'}</button>
+          </div>
+        </div>
+        {open && details(r)}
+      </div>
+    );
+  };
+
+  const header = (
+    <div className={`${COLS} pb-1 text-[10px] font-semibold uppercase tracking-wide ${th.textFaint}`}>
+      <div>Call and expiry</div><div>You collect</div><div>If it is called away you net</div><div>Chance it is called</div><div>Heads up</div><div />
+    </div>
+  );
+  const group = (title: string, rows: CcCardRow[], testId: string) => rows.length === 0 ? null : (
+    <div data-testid={testId} className="mt-3">
+      <p className={`text-[12px] font-bold ${th.text}`}>{title} ({rows.length})</p>
+      {header}
+      {rows.map(row)}
+    </div>
+  );
+
+  return (
+    <div data-testid="cc-calls-card" className={`space-y-1 rounded-xl border ${th.border} p-3`} onClick={e => e.stopPropagation()}>
+      <div data-testid="cc-start-here" className={`rounded-lg border ${th.border} p-3`}>
+        <p className="text-[11px] font-bold uppercase tracking-wide text-cyan-300">Start here</p>
+        <p className={`mt-1 text-[13px] ${th.text}`}>{start.holding}</p>
+        <ul className={`mt-1 space-y-1 text-[13px] ${th.textMuted}`}>{start.lines.map(l => <li key={l}>{l}</li>)}</ul>
+        {rsiLine && <p data-testid="cc-start-rsi" className={`mt-1 text-[12px] ${th.textFaint}`}>{rsiLine}</p>}
+      </div>
+      <div className="overflow-x-auto"><div className="min-w-[760px]">
+        {group('Calls that come out even or ahead if called away', model.ahead, 'cc-group-ahead')}
+        {group('Calls that take a loss if called away', model.loss, 'cc-group-loss')}
+        {group('Calls with no cost basis on file (net shown as a dash)', model.unknownCost, 'cc-group-unknown')}
+      </div></div>
+      {model.blockedTotal > 0 && (
+        <div data-testid="cc-group-blocked" className="mt-3">
+          <button type="button" onClick={() => setShowBlocked(v => !v)} aria-expanded={showBlocked} className={`text-[12px] font-bold ${th.text}`}>
+            Cannot be sold: {model.blockedTotal} calls {showBlocked ? '(hide)' : '(show why)'}
+          </button>
+          {showBlocked && (
+            <ul className={`mt-1 space-y-0.5 text-[12px] ${th.textMuted}`}>
+              {model.blocked.map(b => <li key={`${b.expiration}|${b.strike}`}>{strikeText(b.strike)} call, {ccExpirationLabel(b.expiration)} ({b.dte} days): {b.why}</li>)}
+              {model.blockedTotal > model.blocked.length && <li className={th.textFaint}>{model.blockedTotal - model.blocked.length} more not listed.</li>}
+            </ul>
+          )}
+        </div>
+      )}
+      {(model.leftOut.inTheMoney + model.leftOut.farOtm + model.leftOut.earnings + model.leftOut.truncated) > 0 && (
+        <p className={`pt-2 text-[11px] ${th.textFaint}`}>
+          Not listed: {model.leftOut.inTheMoney} below the stock price, {model.leftOut.farOtm} far above it (almost never called), {model.leftOut.earnings} too close to earnings{model.leftOut.truncated ? `, ${model.leftOut.truncated} over the list limit` : ''}.
+        </p>
+      )}
+    </div>
+  );
+}

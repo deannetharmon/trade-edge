@@ -57,6 +57,43 @@ export function isBelowCost(strike: number, costBasis: number | null | undefined
   return isPositive(costBasis) && Number.isFinite(strike) ? strike < costBasis : null;
 }
 
+// CC-VISIBILITY-0001 P2a -- net basis. "Below cost" means the shares are sold for less than they cost AFTER the premium:
+// strike + premium < cost. One function; every screen buckets and tags through it. Premium is per share (the mid).
+
+/** If-called result per share: strike + premium - cost. Null when the cost, strike or premium is unknown (never guessed). */
+export function netIfCalledPerShare(strike: number, premium: number | null | undefined, costBasis: number | null | undefined): number | null {
+  if (!isPositive(costBasis) || !Number.isFinite(strike)) return null;
+  if (typeof premium !== 'number' || !Number.isFinite(premium) || premium < 0) return null;
+  return Math.round((strike + premium - costBasis) * 1e6) / 1e6;
+}
+
+/** If-called result in dollars for `shares` shares, rounded to the cent. Null when unknown. */
+export function netIfCalledDollars(strike: number, premium: number | null | undefined, costBasis: number | null | undefined, shares: number): number | null {
+  const per = netIfCalledPerShare(strike, premium, costBasis);
+  return per === null || !Number.isFinite(shares) || shares <= 0 ? null : Math.round(per * shares * 100) / 100;
+}
+
+/** True when strike + premium is under the cost. Null when any input is unknown. A result of exactly zero is NOT below cost. */
+export function isBelowCostNet(strike: number, premium: number | null | undefined, costBasis: number | null | undefined): boolean | null {
+  const per = netIfCalledPerShare(strike, premium, costBasis);
+  return per === null ? null : per < -1e-9;
+}
+
+export type CcBucket = 'NO_LOSS' | 'LOSS' | 'NOT_ORDERABLE' | 'UNKNOWN_COST';
+
+/**
+ * The bucket a call belongs in (CC-VISIBILITY-0001 decisions). Not orderable (no bid or no open interest) comes first because
+ * such a call cannot be sold at any price. Otherwise net basis at the mid decides: NO_LOSS (>= 0 if called) or LOSS.
+ * An unknown cost basis is its own bucket and is never guessed into either.
+ */
+export function ccBucket(i: { strike: number; bid: number | null | undefined; mid: number | null | undefined; openInterest: number | null | undefined; costBasis: number | null | undefined }): CcBucket {
+  const noBid = !(typeof i.bid === 'number' && Number.isFinite(i.bid) && i.bid > 0);
+  const noOi = !(typeof i.openInterest === 'number' && Number.isFinite(i.openInterest) && i.openInterest > 0);
+  if (noBid || noOi) return 'NOT_ORDERABLE';
+  const below = isBelowCostNet(i.strike, i.mid, i.costBasis);
+  return below === null ? 'UNKNOWN_COST' : below ? 'LOSS' : 'NO_LOSS';
+}
+
 export function evaluateCcPickRule(i: CcPickRuleInput): CcPickRuleResult {
   const ceiling = normalizeBelowCostMaxDelta(i.belowCostMaxDelta);
   const belowCost = isBelowCost(i.strike, i.costBasis);

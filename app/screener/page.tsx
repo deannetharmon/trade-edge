@@ -104,7 +104,6 @@ import {
 import { resolveCcBasis, applyTypedBasis } from '@/lib/ccBasis/ccBasisSettings';
 import { computeAdjustedBasis, hasOpenLongCall } from '@/lib/ccBasis/adjustedBasis';
 import { listCcBlockedCalls } from '@/lib/scans/ccBlocked';
-import { CcBlockedCalls } from '@/features/screener/components/CcBlockedCalls';
 import { fetchAndReconstructTrades } from '@/lib/tradeLog/reconstructTrades';
 import { fetchCcBasisSettings } from '@/features/screener/useCcBasisSettings';
 import { findBestCoveredCall, findNearestCoveredCall, diagnoseCcExclusions, formatCcExclusionSummary, formatCcHiddenNote, buildCcGrid } from '@/lib/scans/covered-call-finder';
@@ -116,6 +115,8 @@ import { CcBasisLine } from '@/features/screener/components/CcBasisLine';
 import { useCcMinPay } from '@/features/screener/useCcMinPay';
 import { ccCellVerdict, ccStrikeLabel, ccExpirationLabel, ccGapLimitCents } from '@/lib/scans/ccGuidance';
 import { CcStrikeGrid } from '@/features/screener/components/CcStrikeGrid';
+import { CcCallsCard } from '@/features/screener/components/CcCallsCard';
+import { ccRsiBand } from '@/lib/scans/ccRsiBand';
 import { CcAllCallsButton } from '@/features/screener/components/CcAllCallsModal';
 import type { CcGridCell } from '@/lib/scans/ccGridTypes';
 import { ccRsiChip } from '@/lib/scans/ccRsiChip';
@@ -6664,10 +6665,11 @@ const strategyScores = useMemo(() => {
     if (!c || c.strategy !== 'CC' || !onTradeCc) return null;
     const base = ccOrderInputFromScanResult(result);
     if (base === null) return null;
-    const cell = pickedCcCell;
+    // CC-VISIBILITY-0001 1b: a collapsed card has no grid mounted, so fall back to the scan's own call instead of saying nothing fits.
+    const cell = pickedCcCell ?? (result.ccGrid ? result.ccGrid.cells.find(x => x.expiration === base.expiration && x.strike === base.strike) ?? null : null);
     const isScanPick = !cell || (cell.expiration === base.expiration && cell.strike === base.strike);
     const verdict = cell && result.ccGrid ? ccCellVerdict(result.ccGrid, cell, ccMinPay) : null;
-    if (!cell || (verdict !== 'pick' && verdict !== 'small_safe')) {
+    if (!cell || (verdict !== 'pick' && verdict !== 'small_safe' && verdict !== 'wide')) {
       return (
         <p data-testid="cc-trade-blocked" className="flex min-h-[44px] items-center rounded-xl border border-dashed border-slate-600 px-3.5 text-[13px] font-medium text-amber-300">
           {!cell ? 'No call fits your minimum. Lower it or pick another call.' : verdict === 'wide' ? 'Price gap too big. Pick a green-outline call.' : 'Pays under your minimum. Lower it to review this call.'}
@@ -6691,6 +6693,22 @@ const strategyScores = useMemo(() => {
       </button>
     );
   })();
+  // CC-VISIBILITY-0001 card: Sell on any row opens the same order path for that call; RSI is advice only and never blocks.
+  const ccSellFromCard = (cell: CcGridCell) => {
+    if (!onTradeCc) return;
+    const base = ccOrderInputFromScanResult(result);
+    if (base === null) return;
+    const isScanPick = cell.expiration === base.expiration && cell.strike === base.strike;
+    const order: CcOrderInput | undefined = isScanPick ? undefined : {
+      symbol: result.symbol, occSymbol: cell.occSymbol, strike: cell.strike, expiration: cell.expiration, dte: cell.dte,
+      delta: cell.delta, midPerShare: parseFloat(cell.premiumPerShare.toFixed(2)), isIndex: result.underlyingType === 'index',
+      initialQuantity: base.initialQuantity, stockPrice: base.stockPrice, typedBasis: base.typedBasis,
+      bidPerShare: cell.bid, askPerShare: cell.ask, wide: cell.wide,
+    };
+    ccRsiGuard.request(() => onTradeCc(result, order));
+  };
+  const ccRsiAdvice = (() => { const b = ccRsiBand({ rsi: rsi14, floor: ccRsiCutoff }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })();
+  const ccCardTheme = th === THEMES.light ? 'light' : th === THEMES.medium ? 'medium' : 'dark';
   const rowAction = c?.strategy === 'CC' ? ccTradeRow : tradeAction('row');
 
   const scoreBorderL = qualDerivation?.state === 'disqualified' ? 'border-l-4 border-l-red-500'
@@ -7209,9 +7227,8 @@ const strategyScores = useMemo(() => {
             </div>
           )}
 
-          {!c && result.strategy === 'CC' && result.ccGrid && <CcStrikeGrid grid={result.ccGrid} th={th} symbol={result.symbol} basisInfo={result.ccBasis ?? null} />}
+          {!c && result.strategy === 'CC' && result.ccGrid && <CcCallsCard grid={result.ccGrid} blocked={result.ccBlocked ?? null} symbol={result.symbol} shares={result.ccGrid.contracts * 100} th={th} themeName={ccCardTheme} rsiLine={ccRsiAdvice} onSell={onTradeCc ? ccSellFromCard : undefined} />}
           {!c && result.strategy === 'CC' && result.ccGrid && <div className="px-3 pb-2"><CcAllCallsButton result={result} th={th} /></div>}
-          {!c && result.strategy === 'CC' && result.ccBlocked && <CcBlockedCalls symbol={result.symbol} {...result.ccBlocked} className={th.textFaint} />}
 
           {c && c.strategy === 'CC' && (
             <div className={`pt-2 border-t ${th.border} space-y-1.5`}>
@@ -7234,9 +7251,8 @@ const strategyScores = useMemo(() => {
                 </div>
               </details>
               {c.ccAssignmentWarning && <p className={`text-[9px] text-yellow-400 font-medium pt-1`}>⚠ {c.ccAssignmentWarning}</p>}
-              {result.ccGrid && <CcStrikeGrid grid={result.ccGrid} th={th} symbol={result.symbol} basisInfo={result.ccBasis ?? null} initial={c.expiration ? { expiration: c.expiration, strike: c.shortStrike } : null} onAnchorChange={setPickedCcCell} />}
+              {result.ccGrid && <CcCallsCard grid={result.ccGrid} blocked={result.ccBlocked ?? null} symbol={result.symbol} shares={result.ccGrid.contracts * 100} th={th} themeName={ccCardTheme} pick={c.expiration ? { expiration: c.expiration, strike: c.shortStrike } : null} rsiLine={ccRsiAdvice} onSell={onTradeCc ? ccSellFromCard : undefined} />}
               {result.strategy === 'CC' && result.ccGrid && <div className="pt-1"><CcAllCallsButton result={result} th={th} /></div>}
-              {result.strategy === 'CC' && result.ccBlocked && <CcBlockedCalls symbol={result.symbol} {...result.ccBlocked} className={`pt-1 ${th.textFaint}`} />}
               {result.strategy === 'CC' && result.ccCommitted && <CommittedCallsLine symbol={result.symbol} {...result.ccCommitted} className={`pt-1 ${th.textFaint}`} />}
               {result.ccExclusionNote && <p data-testid="cc-exclusion-note" className={`text-[10px] pt-1 ${th.textFaint}`}>{result.ccExclusionNote}</p>}
               {c.ccResearch && <p className="text-[9px] text-cyan-300 font-bold pt-1">RESEARCH — not an order, and not counted in Best Opportunities. Entry price: {researchEntryLabel(c.ccEntrySource ?? null)}.</p>}
