@@ -1,0 +1,73 @@
+import React from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
+
+vi.mock('@/features/trade-map/TradeMapView', () => ({
+  default: ({ prefill, embedded }: { prefill?: { symbol?: string; strategy?: string; strike?: number }; embedded?: boolean }) => (
+    <div data-testid="map-stub">{`${prefill?.symbol}|${prefill?.strategy}|${prefill?.strike}|embedded=${String(embedded)}`}</div>
+  ),
+}));
+import { CcCallsCard } from '../CcCallsCard';
+
+const mk = (dte: number, expiration: string, strike: number, bid: number, ask: number, delta: number): CcGridCell => {
+  const mid = Math.floor(((bid + ask) / 2) * 100 + 1e-9) / 100;
+  const prem = Math.round(mid * 10000) / 100;
+  return { expiration, dte, strike, delta, bid, ask, premiumPerShare: mid, openInterest: 500, occSymbol: `X${strike}`, wide: false, thinOi: false,
+    calledAwayTotal: Math.round(((strike - 26.94) * 100 + prem) * 100) / 100, calledAwayPct: null, premiumTotal: prem, notCalledBasis: null };
+};
+const grid: CcGrid = {
+  basis: 26.94, floor: 26.94, stockPrice: 23.45, contracts: 1, expirations: [{ expiration: '2026-12-18', dte: 11 }],
+  cells: [mk(11, '2026-12-18', 27, 0.4, 0.5, 0.23), mk(11, '2026-12-18', 28, 0.25, 0.35, 0.17), mk(11, '2026-12-18', 26, 0.65, 0.7, 0.3)],
+  left: { inTheMoney: 0, belowCost: 0, unusableQuote: 0, earnings: 0, farOtm: 0, truncated: 0 },
+};
+const th = { border: 'b', text: 't', textMuted: 'm', textFaint: 'f' };
+const blocked = { calls: [{ expiration: '2026-12-18', dte: 11, strike: 29, bid: 0, ask: 0.05, openInterest: 0, reason: 'no-market' as const }], total: 21 };
+
+describe('CcCallsCard (METU)', () => {
+  it('answers first: Start here has the calls, what they pay, and the net if called', () => {
+    render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
+    const s = screen.getByTestId('cc-start-here');
+    expect(s).toHaveTextContent('You own 100 METU at $26.94, now $23.45, down $349.');
+    expect(s).toHaveTextContent('$27 call: pays $45 (expires Dec 18, 11 days); if called you net $51 profit; roughly 1 in 4 chance it is called.');
+    expect(s).toHaveTextContent('loses money if called: $26 call: pays $67');
+  });
+  it('groups every call; the pick is tagged; figures stay with their strike', () => {
+    render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
+    const ahead = within(screen.getByTestId('cc-group-ahead')).getAllByTestId('cc-card-row');
+    expect(ahead).toHaveLength(2);
+    expect(ahead[0]).toHaveTextContent('$27 call');
+    expect(ahead[0]).toHaveTextContent('$45');
+    expect(ahead[0]).toHaveTextContent('+$51 profit');
+    expect(within(ahead[0]).getByTestId('cc-card-pick')).toBeInTheDocument();
+    const loss = within(screen.getByTestId('cc-group-loss')).getAllByTestId('cc-card-row');
+    expect(loss[0]).toHaveTextContent('$26 call');
+    expect(loss[0]).toHaveTextContent('-$27 loss');
+  });
+  it('cannot-be-sold group shows the count and the reason on demand', async () => {
+    render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" />);
+    expect(screen.getByTestId('cc-group-blocked')).toHaveTextContent('Cannot be sold: 21 calls');
+    await userEvent.click(screen.getByText(/show why/));
+    expect(screen.getByTestId('cc-group-blocked')).toHaveTextContent('$29 call, Dec 18 (11 days): Nobody trades this call');
+  });
+  it('Details opens inside the card with the embedded Trade Map for that strike; Sell hands over that call', async () => {
+    const onSell = vi.fn();
+    render(<CcCallsCard grid={grid} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" onSell={onSell} />);
+    const rows = screen.getAllByTestId('cc-card-row');
+    await userEvent.click(within(rows[0]).getByTestId('cc-card-details-btn'));
+    expect(screen.getByTestId('map-stub')).toHaveTextContent('METU|cc|27|embedded=true');
+    const d = screen.getByTestId('cc-card-details');
+    expect(d).toHaveTextContent('-$149 loss');
+    expect(d).toHaveTextContent('$26.49');
+    await userEvent.click(within(rows[0]).getByTestId('cc-card-sell'));
+    expect(onSell).toHaveBeenCalledWith(expect.objectContaining({ strike: 27 }));
+    await userEvent.click(within(rows[0]).getByTestId('cc-card-details-btn'));
+    expect(screen.queryByTestId('cc-card-details')).toBeNull();
+  });
+  it('shows an RSI advisory line and never removes Sell', () => {
+    render(<CcCallsCard grid={grid} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" rsiLine="Timing: Wait." onSell={vi.fn()} />);
+    expect(screen.getByTestId('cc-start-rsi')).toHaveTextContent('Timing: Wait.');
+    expect(screen.getAllByTestId('cc-card-sell')).toHaveLength(3);
+  });
+});
