@@ -321,6 +321,8 @@ describe('OPTMAP-0001 S2e: screener candidate links', () => {
       .toEqual({ symbol: 'SPY', strategy: 'ic', expiry: '2026-12-18' });
   });
   it('drops unknown strategies and bad dates; builds a url with the long strike', () => {
+    expect(candidateToPrefill('TQQQ', { strategy: 'CC', expiration: '2026-12-24', shortStrike: 53, longStrike: 0 }))
+      .toEqual({ symbol: 'TQQQ', strategy: 'cc', expiry: '2026-12-24', strike: 53 });
     expect(candidateToPrefill('X', { strategy: 'PMCC', expiration: 'soon' })).toEqual({ symbol: 'X' });
     expect(candidateToPrefill('X', null)).toEqual({ symbol: 'X' });
     expect(candidateTradeMapUrl('SOXL', { strategy: 'BCS', expiration: '2026-12-18', shortStrike: 55, longStrike: 57.5 }))
