@@ -225,7 +225,6 @@ describe('CcAllCallsModal', () => {
     it('ON: every row gets a plain grade, the loss in dollars, and a separate ? that explains it; ordering is untouched', async () => {
       window.localStorage.setItem('te-cc-verdict', 'on');
       await open(makeDeps());
-      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below')); // all three strikes are below cost, hidden by default
       expect(screen.getByTestId('cc-verdict-note').textContent).toContain('Ordering still follows the old rules');
       for (const s of [53, 55, 57]) expect(screen.getByTestId(`cc-verdict-${s}`).getAttribute('data-grade')).toBe('poor');
       expect(screen.getByTestId('cc-verdict-chip-55-below_cost').textContent).toBe('Below your cost: −$2,609');
@@ -240,7 +239,6 @@ describe('CcAllCallsModal', () => {
     it('CC-ALLCALLS-0001 ON: calls with no price fold into one line; "Show them" lists them', async () => {
       window.localStorage.setItem('te-cc-verdict', 'on');
       await open(makeDeps({ legs: [leg(53, 1.4, 1.54, 0.2), leg(60, 0, 0, 0.05), leg(61, 0, 0, 0.04)] }));
-      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
       expect(screen.getByTestId('cc-all-nobid-toggle').textContent).toBe('2 calls have no price · Show them');
       expect(screen.queryByTestId('cc-all-row-60')).toBeNull();
       expect(screen.getByTestId('cc-all-row-53')).toBeTruthy();
@@ -253,8 +251,6 @@ describe('CcAllCallsModal', () => {
       window.localStorage.setItem('te-cc-verdict', 'on');
       await open(makeDeps({ legs: [leg(53, 1.4, 1.54, 0.2), leg(60, 0, 0.4, 0.05), leg(61, 0, 0.3, 0.04)] }));
       expect(screen.getByTestId('cc-verdict-toggle').className).toContain('bg-emerald-400');
-      expect(screen.getByTestId('cc-all-calls-hide-below').className).toContain('bg-cyan-400');
-      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
       expect(screen.getByTestId('cc-all-calls-hide-below').className).not.toContain('bg-cyan-400');
       expect(screen.getByTestId('cc-all-nobid-toggle').textContent).toBe('2 calls have no bid · Show them');
       await userEvent.click(screen.getByTestId('cc-all-nobid-toggle'));
@@ -271,22 +267,21 @@ describe('CcAllCallsModal', () => {
       window.localStorage.removeItem('te-cc-verdict');
       await open(makeDeps());
       await userEvent.click(screen.getByTestId('cc-verdict-toggle'));
-      await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
       expect(screen.getByTestId('cc-verdict-55')).toBeTruthy();
       expect(window.localStorage.getItem('te-cc-verdict')).toBe('on');
       await userEvent.click(screen.getByTestId('cc-verdict-toggle'));
       expect(screen.queryByTestId('cc-verdict-55')).toBeNull();
     });
-    it('ON: strikes below your cost are hidden by default with a plain line; the toggle brings them back; the old under-the-stock toggle is gone', async () => {
+    it('ON: nothing is hidden by default; the toggle hides strikes below your cost and shows the plain line', async () => {
       window.localStorage.setItem('te-cc-verdict', 'on');
       await open(makeDeps());
-      expect(screen.queryByTestId('cc-all-row-55')).toBeNull();
-      expect(screen.getByTestId('cc-all-calls-empty').textContent).toMatch(/^No strikes above your \$[\d,.]+ cost\. Turn off the filter to see them all\.$/);
-      expect(screen.getByTestId('cc-all-calls-hide-below').textContent).toBe('Hide below my cost: ON (3 strikes)');
+      expect(screen.getByTestId('cc-all-row-55')).toBeTruthy();
+      expect(screen.getByTestId('cc-all-calls-hide-below').textContent).toBe('Hide below my cost: OFF (3 strikes)');
       expect(screen.queryByTestId('cc-all-calls-under')).toBeNull();
       await userEvent.click(screen.getByTestId('cc-all-calls-hide-below'));
-      expect(screen.getByTestId('cc-all-row-55')).toBeTruthy();
-      expect(screen.getByTestId('cc-all-calls-hide-below').textContent).toContain('OFF');
+      expect(screen.queryByTestId('cc-all-row-55')).toBeNull();
+      expect(screen.getByTestId('cc-all-calls-empty').textContent).toMatch(/^No strikes above your \$[\d,.]+ cost\. Turn off the filter to see them all\.$/);
+      expect(screen.getByTestId('cc-all-calls-hide-below').textContent).toContain('ON');
       window.localStorage.removeItem('te-cc-verdict');
     });
   });

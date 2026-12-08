@@ -81,6 +81,24 @@ export function parseResearchTickers(text: string): { tickers: string[]; invalid
 export interface CcEligibleHoldingSummary {
   symbol: string;
   availableCoveredContracts: number;
+  /** For the reason line on a holding that cannot be scanned. Optional: older callers pass only the count. */
+  sharesOwned?: number;
+  grossCoveredContracts?: number;
+  existingShortCallContracts?: number;
+  workingShortCallContracts?: number;
+}
+
+/** Why a holding cannot be scanned, in words. Null when it can. */
+export function ccHoldingBlockedReason(h: CcEligibleHoldingSummary): string | null {
+  if (h.availableCoveredContracts > 0) return null;
+  const gross = h.grossCoveredContracts;
+  const open = h.existingShortCallContracts ?? 0;
+  const working = h.workingShortCallContracts ?? 0;
+  if (gross === undefined) return 'Fully covered: no free contracts.';
+  const parts: string[] = [];
+  if (open > 0) parts.push(`${open} open short call${open === 1 ? '' : 's'}`);
+  if (working > 0) parts.push(`${working} working order${working === 1 ? '' : 's'}`);
+  return `Fully covered: ${h.sharesOwned ?? gross * 100} shares cover ${gross} contract${gross === 1 ? '' : 's'}, all used by ${parts.length ? parts.join(' and ') : 'existing calls'}.`;
 }
 
 interface Props {
@@ -295,7 +313,7 @@ export function CcScanModal({ th, selectedTickerCount, holdings, hiddenSymbols, 
                   type="button"
                   onClick={() => !blocked && onToggleSymbol(h.symbol)}
                   disabled={blocked}
-                  title={blocked ? 'Fully covered -- no available capacity' : undefined}
+                  title={blocked ? (ccHoldingBlockedReason(h) ?? 'Fully covered -- no available capacity') : hidden ? 'Left out of this scan. Click to add it back.' : undefined}
                   className={`rounded border px-2 py-0.5 text-[10px] font-bold transition-colors ${
                     blocked
                       ? 'cursor-not-allowed border-neutral-700 text-neutral-600 line-through opacity-40'
@@ -308,6 +326,17 @@ export function CcScanModal({ th, selectedTickerCount, holdings, hiddenSymbols, 
                 </button>
               );
             })}
+            {(() => {
+              const left = holdings.filter(h => h.availableCoveredContracts > 0 && hiddenSymbols.includes(h.symbol));
+              const full = holdings.filter(h => h.availableCoveredContracts === 0);
+              if (left.length === 0 && full.length === 0) return null;
+              return (
+                <div data-testid="cc-holdings-reasons" className="mt-1 w-full space-y-0.5 text-[10px] leading-snug text-neutral-400">
+                  {left.length > 0 && <p>Left out of this scan (struck through): {left.map(h => h.symbol).join(', ')}. Click a name to add it back.</p>}
+                  {full.map(h => <p key={h.symbol}><span className="font-bold">{h.symbol}</span>: {ccHoldingBlockedReason(h)}</p>)}
+                </div>
+              );
+            })()}
           </div>
         )}
 
