@@ -23,6 +23,13 @@ const strikeText = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const todayIso = () => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const COLS = 'grid grid-cols-[1.1fr_1fr_1.3fr_0.9fr_1.8fr_auto] gap-x-3 items-start';
 
+const GOAL_HINT: Record<CcCardGoal, string> = {
+  upside: 'Least likely to be called',
+  balanced: 'Middle path',
+  income: 'Most premium, likely called',
+  recover: 'Never a loss if called',
+};
+
 export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSell, pickKey: pickOverride, pick, rsiLine }: {
   grid: CcGrid; blocked?: { calls: CcBlockedCall[]; total: number } | null; symbol: string; shares: number;
   th: Theme; themeName: MapTheme;
@@ -152,22 +159,29 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
         <p className={`mt-1 text-[13px] ${th.text}`}>{start.holding}</p>
         {rsiLine && <p data-testid="cc-start-rsi" className={`mt-1 text-[12px] ${th.textFaint}`}>{rsiLine}</p>}
         <p className={`mt-2 text-[11px] font-bold uppercase tracking-wide ${th.textFaint}`}>What do you want from this call?</p>
-        <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Goal">
-          {(Object.keys(CC_GOALS) as CcGoal[]).map(g => (
-            <button key={g} type="button" data-testid={`cc-goal-${g}`} aria-pressed={goal === g} onClick={() => setGoal(g)}
-              className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${goal === g ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : `${th.border} ${th.textMuted}`}`}>{CC_GOALS[g].label}</button>
-          ))}
-          <button type="button" data-testid="cc-goal-recover" aria-pressed={goal === 'recover'} onClick={() => setGoal('recover')}
-            className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${goal === 'recover' ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : `${th.border} ${th.textMuted}`}`}>{CC_RECOVER_LABEL}</button>
+        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Goal">
+          {([...(Object.keys(CC_GOALS) as CcGoal[]), 'recover'] as CcCardGoal[]).map(g => {
+            const on = goal === g;
+            return (
+              <button key={g} type="button" data-testid={`cc-goal-${g}`} aria-pressed={on} onClick={() => setGoal(g)}
+                className={`rounded-lg border-2 px-4 py-2 text-left text-[13px] font-bold transition ${on ? 'border-cyan-300 bg-cyan-500 text-slate-950 shadow-[0_0_0_3px_rgba(34,211,238,0.25)]' : `border-slate-500 bg-slate-500/10 ${th.text} hover:border-cyan-400 hover:bg-cyan-500/10`}`}>
+                <span className="block">{on ? '✓ ' : ''}{g === 'recover' ? CC_RECOVER_LABEL : CC_GOALS[g].label}</span>
+                <span className={`block text-[10px] font-normal ${on ? 'text-slate-800' : th.textFaint}`}>{GOAL_HINT[g]}</span>
+              </button>
+            );
+          })}
         </div>
         {expirations.length > 1 && (
           <>
             <p className={`mt-2 text-[11px] font-bold uppercase tracking-wide ${th.textFaint}`}>Which expiration?</p>
-            <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Expiration">
-              {expirations.map(e => (
-                <button key={e.expiration} type="button" data-testid={`cc-expiry-${e.expiration}`} aria-pressed={expiry === e.expiration} onClick={() => setExpiryChoice(e.expiration)}
-                  className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${expiry === e.expiration ? 'border-amber-400 bg-amber-400/15 text-amber-200' : `${th.border} ${th.textMuted}`}`}>{ccExpirationLabel(e.expiration)} · {e.dte}d</button>
-              ))}
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Expiration">
+              {expirations.map(e => {
+                const on = expiry === e.expiration;
+                return (
+                  <button key={e.expiration} type="button" data-testid={`cc-expiry-${e.expiration}`} aria-pressed={on} onClick={() => setExpiryChoice(e.expiration)}
+                    className={`rounded-lg border-2 px-4 py-1.5 text-[13px] font-bold transition ${on ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_0_3px_rgba(251,191,36,0.25)]' : `border-slate-500 bg-slate-500/10 ${th.text} hover:border-amber-400 hover:bg-amber-400/10`}`}>{on ? '✓ ' : ''}{ccExpirationLabel(e.expiration)} · {e.dte}d</button>
+                );
+              })}
             </div>
           </>
         )}
