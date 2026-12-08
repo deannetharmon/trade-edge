@@ -127,7 +127,14 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
     <div data-testid={testId} className="mt-3">
       <p className={`text-[12px] font-bold ${th.text}`}>{title} ({rows.length})</p>
       {header}
-      {rows.map(row)}
+      {rows.map((r, i) => (
+        <div key={r.key}>
+          {(i === 0 || rows[i - 1].expiration !== r.expiration) && (
+            <p data-testid="cc-expiry-heading" className={`pt-2 text-[11px] font-bold ${th.textMuted}`}>{ccExpirationLabel(r.expiration)} · {r.dte} days</p>
+          )}
+          {row(r)}
+        </div>
+      ))}
     </div>
   );
 

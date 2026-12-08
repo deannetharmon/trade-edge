@@ -84,8 +84,8 @@ export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[
     else if (bucket === 'UNKNOWN_COST') unknownCost.push(row);
     // NOT_ORDERABLE cells are not listed as sellable; the blocked list carries those with reasons.
   }
-  ahead.sort((a, b) => b.collect - a.collect || a.dte - b.dte);
-  loss.sort((a, b) => (b.net ?? 0) - (a.net ?? 0) || a.dte - b.dte);
+  ahead.sort((a, b) => a.dte - b.dte || a.strike - b.strike);
+  loss.sort((a, b) => a.dte - b.dte || b.strike - a.strike);
   const calls = (blocked?.calls ?? []).map(c => ({ ...c, why: CC_BLOCKED_TEXT[c.reason] }));
   return {
     ahead, loss, unknownCost, blocked: calls, blockedTotal: blocked?.total ?? calls.length,
