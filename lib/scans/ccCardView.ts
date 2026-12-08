@@ -8,11 +8,9 @@ import type { CcGrid, CcGridCell } from './ccGridTypes';
 import type { CcBlockedCall, CcBlockedReason } from './ccBlocked';
 import { ccBucket, netIfCalledDollars } from './ccPickRule';
 import { ccPriceGapPct, ccExpirationLabel } from './ccGuidance';
+import { ccBidMidCost } from './ccPremium';
 import { premiumOverTime, type CcPremiumOverTime } from './ccPremiumOverTime';
 import { CC_GOALS, cellInGoal, pickDefaultAnchor, type CcGoal } from './ccGridView';
-
-export type CcGapGrade = 'Good' | 'OK' | 'Poor';
-export const ccGapGrade = (gapPct: number | null): CcGapGrade | null => (gapPct === null ? null : gapPct <= 5 ? 'Good' : gapPct <= 10 ? 'OK' : 'Poor');
 
 export interface CcCardRow {
   key: string;
@@ -27,9 +25,13 @@ export interface CcCardRow {
   chance: number;
   /** Roughly 1 in N, from the delta. */
   oneIn: number | null;
+  /** The bid/ask gap as a percent of the mid. Hover only; it never colors or chooses a call. */
   gapPct: number | null;
-  grade: CcGapGrade | null;
+  /** Dollars given up by selling at the bid instead of the mid, for these contracts. Null without a usable bid. */
+  bidMidCost: number | null;
   headsUp: string;
+  /** Plain words about thin open interest on this call; null when it is well traded. */
+  oiNote: string | null;
   cell: CcGridCell;
 }
 
@@ -55,13 +57,17 @@ export interface CcCardModel {
 
 const oneInOf = (d: number) => (d > 0 && d <= 1 ? Math.max(1, Math.round(1 / d)) : null);
 
-export function ccHeadsUp(r: { grade: CcGapGrade | null; gapPct: number | null; net: number | null; thinOi: boolean; openInterest?: number; oiMin?: number }): string {
+export function ccOiNote(r: { thinOi: boolean; openInterest?: number; oiMin?: number }): string | null {
+  if (!r.thinOi) return null;
+  return typeof r.openInterest === 'number' ? `Open interest is ${r.openInterest}${typeof r.oiMin === 'number' ? `, under your ${r.oiMin} minimum` : ''}: few traders hold this call, so fills can be harder.` : 'Few traders on this call.';
+}
+
+export function ccHeadsUp(r: { bidMidCost: number | null; gapPct: number | null; net: number | null; thinOi: boolean; openInterest?: number; oiMin?: number }): string {
   const bits: string[] = [];
   if (r.net !== null && r.net < 0) bits.push(`You lose $${Math.abs(Math.round(r.net))} if it is called.`);
-  if (r.grade === 'Poor' && r.gapPct !== null) bits.push(`Wide price gap (${Math.round(r.gapPct)}%): start at the mid price.`);
-  else if (r.grade === 'Good') bits.push('Tight price gap.');
-  else if (r.grade === 'OK') bits.push('Price gap is fine.');
-  if (r.thinOi) bits.push(typeof r.openInterest === 'number' ? `Open interest is ${r.openInterest}${typeof r.oiMin === 'number' ? `, under your ${r.oiMin} minimum` : ''}: few traders hold this call, so fills can be harder.` : 'Few traders on this call.');
+  if (r.bidMidCost !== null) bits.push(`Selling at the bid instead of the mid gives up about $${r.bidMidCost.toLocaleString('en-US')}${r.gapPct !== null ? ` (the gap is ${Math.round(r.gapPct)}% of the mid)` : ''}.`);
+  const oi = ccOiNote(r);
+  if (oi) bits.push(oi);
   return bits.join(' ') || 'No notes.';
 }
 
@@ -73,11 +79,12 @@ export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[
   for (const cell of grid.cells) {
     const net = grid.basis === null ? null : netIfCalledDollars(cell.strike, cell.premiumPerShare, grid.basis, shares);
     const gapPct = ccPriceGapPct(cell.bid, cell.ask);
-    const grade = ccGapGrade(gapPct);
+    const bidMidCost = ccBidMidCost(cell.premiumPerShare, cell.bid, Math.max(1, grid.contracts));
     const row: CcCardRow = {
       key: `${cell.expiration}|${cell.strike}`, expiration: cell.expiration, dte: cell.dte, strike: cell.strike,
-      collect: cell.premiumTotal, net, chance: cell.delta, oneIn: oneInOf(cell.delta), gapPct, grade,
-      headsUp: ccHeadsUp({ grade, gapPct, net, thinOi: cell.thinOi, openInterest: cell.openInterest, oiMin: grid.oiMin }), cell,
+      collect: cell.premiumTotal, net, chance: cell.delta, oneIn: oneInOf(cell.delta), gapPct, bidMidCost,
+      headsUp: ccHeadsUp({ bidMidCost, gapPct, net, thinOi: cell.thinOi, openInterest: cell.openInterest, oiMin: grid.oiMin }),
+      oiNote: ccOiNote({ thinOi: cell.thinOi, openInterest: cell.openInterest, oiMin: grid.oiMin }), cell,
     };
     const bucket = ccBucket({ strike: cell.strike, bid: cell.bid, mid: cell.premiumPerShare, openInterest: cell.openInterest, costBasis: grid.basis });
     if (bucket === 'NO_LOSS') ahead.push(row);
@@ -206,11 +213,16 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcC
   const inExpiry = (r: CcCardRow) => !expiration || r.expiration === expiration;
   if (goal === 'recover') {
     // Strike at or above cost: being called is never a loss. Most premium wins; a lower chance of being called breaks ties.
-    const best = model.ahead.filter(inExpiry).sort((a, b) => b.collect - a.collect || a.chance - b.chance)[0];
+    const aheadHere = model.ahead.filter(inExpiry);
+    // Well-traded calls first; if every such call is thin, pick among them and say so.
+    const liquidAhead = aheadHere.filter(r => !r.cell.thinOi);
+    const best = (liquidAhead.length > 0 ? liquidAhead : aheadHere).sort((a, b) => b.collect - a.collect || a.chance - b.chance)[0];
     if (!best) return null;
+    const thinAhead = aheadHere.length - liquidAhead.length;
     const stock = grid.basis === null ? null : Math.round((best.strike - grid.basis) * shares * 100) / 100;
     const chance = best.oneIn !== null ? ` Roughly 1 in ${best.oneIn} chance it is called.` : '';
-    const why = `Why this one: of the calls that never lose money if called (premium included), this pays the most (${Math.round(best.chance * 100)}% chance of being called).`;
+    const thinNote = best.cell.thinOi ? ' Every such call is thinly traded.' : thinAhead > 0 ? ` Skipped ${thinAhead} thinly traded call${thinAhead === 1 ? '' : 's'}.` : '';
+    const why = `Why this one: of the calls that never lose money if called (premium included), this pays the most (${Math.round(best.chance * 100)}% chance of being called).${thinNote}`;
     return { goal, label: CC_RECOVER_LABEL, row: best, income: best.collect, stock, total: best.net, sentence: `${goalWords.recover}`, why, outcomes: ccOutcomeLine(best, shares) };
   }
   const rows = [...model.ahead, ...model.loss, ...model.unknownCost].filter(inExpiry);
@@ -225,8 +237,10 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcC
   const pct = (n: number) => `${Math.round(n * 100)}%`;
   const inRange = rows.filter(r => cellInGoal(r.cell, goal)).length;
   const mine = Math.round(cell!.delta * 100);
+  const thinInRange = rows.filter(r => cellInGoal(r.cell, goal) && r.cell.thinOi).length;
+  const thinNote = inRange === 0 ? '' : cell!.thinOi ? ' Every call in this range is thinly traded.' : thinInRange > 0 ? ` Skipped ${thinInRange} thinly traded call${thinInRange === 1 ? '' : 's'}.` : '';
   const why = inRange > 0
-    ? `Why this one: ${g.label} looks for calls with a ${pct(g.min)}-${pct(g.max)} chance of being called. This one is ${mine}%, the closest to the middle of that range${inRange > 1 ? ` of ${inRange} calls in range` : ''}.`
+    ? `Why this one: ${g.label} looks for calls with a ${pct(g.min)}-${pct(g.max)} chance of being called. This one is ${mine}%, the closest to the middle of that range${inRange > 1 ? ` of ${inRange} calls in range` : ''}.${thinNote}`
     : `Why this one: no call has a ${pct(g.min)}-${pct(g.max)} chance of being called for ${g.label}, so this is the closest (${mine}%).`;
   return { goal, label: g.label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}`, why, outcomes: ccOutcomeLine(row, shares) };
 }

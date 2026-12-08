@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { THEMES, Theme } from '@/lib/theme';
 import type { CcOrderDeps } from '@/lib/scans/ccOrderDeps';
 import { buildCcOrderLeg, buildCreditEntryOto, ccProfitBuyback } from '@/lib/scans/ccOrderMath';
+import { ccBidMidCost } from '@/lib/scans/ccPremium';
 import { costBasisFromReports, guardCcOrder, submitCcOrderIfSafe, type CcOrderRequest } from '@/lib/scans/ccOrderSubmission';
 import type { CoverageReports } from '@/lib/tradeLookup/loadLookup';
 import { ccOutcomeLines, computeCcOutcome } from '@/lib/scans/ccOutcome';
@@ -64,13 +65,13 @@ const money0 = (n: number) => '$' + Math.round(n).toLocaleString();
 const moneySigned = (n: number) => (n < 0 ? '−' : '+') + '$' + Math.abs(Math.round(n)).toLocaleString();
 
 /**
- * The limit the dialog starts at (CC-PMCC-GUIDANCE-0001, Ian): the mid rounded DOWN to the cent, never below the bid. On a
- * wide spread the mid is unlikely to fill, so the bid. The dialog steps one cent at a time and never goes below the bid.
+ * The limit the dialog starts at: the mid rounded DOWN to the cent, never below the bid, on every call (Dean and Ian, 2026-12-08;
+ * this replaces "a wide call starts at the bid"). Selling at the bid is one click ("Sell at bid"), and its label says what it
+ * costs. The dialog steps one cent at a time and never goes below the bid.
  */
 export function ccStartingLimit(order: Pick<CcOrderInput, 'midPerShare' | 'bidPerShare' | 'wide'>): number {
   const bid = order.bidPerShare;
   const hasBid = typeof bid === 'number' && Number.isFinite(bid) && bid > 0;
-  if (order.wide === true && hasBid) return parseFloat(bid.toFixed(2));
   const mid = Math.floor(order.midPerShare * 100 + 1e-9) / 100;
   return parseFloat((hasBid ? Math.max(mid, bid) : mid).toFixed(2));
 }
@@ -168,6 +169,7 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
   const legBuild = buildCcOrderLeg(order.occSymbol, quantity, order.isIndex);
   const profitBuyback = entryLimit > 0 ? ccProfitBuyback(entryLimit, profitPct) : 0;
   const premium = entryLimit * 100 * quantity;
+  const bidMidCost = ccBidMidCost(ccStartingLimit(order), order.bidPerShare, quantity);
   const proceeds = order.strike * 100 * quantity;
 
   const buildPayload = () => {
@@ -276,11 +278,15 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
           </div>
           {order.wide === true && typeof order.bidPerShare === 'number' && typeof order.askPerShare === 'number' && (
             <div data-testid="cc-wide-note" className="rounded border border-amber-400/40 bg-amber-400/10 p-2 text-[11px] text-amber-200">
-              Wide spread: bid ${order.bidPerShare.toFixed(2)} / ask ${order.askPerShare.toFixed(2)}. The mid ${order.midPerShare.toFixed(2)} may not fill. Starting at the bid.
-              <span className="mt-1 flex gap-2">
-                <button type="button" onClick={() => setEntryLimit(parseFloat(order.bidPerShare!.toFixed(2)))} className={`rounded border px-2 py-0.5 ${th.border}`}>Use bid</button>
-                <button type="button" onClick={() => setEntryLimit(parseFloat(order.midPerShare.toFixed(2)))} className={`rounded border px-2 py-0.5 ${th.border}`}>Use mid</button>
-              </span>
+              Wide spread: bid ${order.bidPerShare.toFixed(2)} / ask ${order.askPerShare.toFixed(2)}. The mid ${ccStartingLimit(order).toFixed(2)} may not fill; Sell at bid fills now.
+            </div>
+          )}
+          {typeof order.bidPerShare === 'number' && order.bidPerShare > 0 && (
+            <div className="flex gap-2 text-[11px]">
+              <button type="button" data-testid="cc-sell-at-bid" onClick={() => setEntryLimit(parseFloat(order.bidPerShare!.toFixed(2)))} className={`rounded border px-2 py-0.5 ${th.border}`}>
+                Sell at bid{bidMidCost !== null && bidMidCost > 0 ? ` ($${bidMidCost.toLocaleString('en-US')} less)` : ''}
+              </button>
+              <button type="button" data-testid="cc-use-mid" onClick={() => setEntryLimit(ccStartingLimit(order))} className={`rounded border px-2 py-0.5 ${th.border}`}>Use mid</button>
             </div>
           )}
           {verdictOn && order.wide !== true && typeof order.bidPerShare === 'number' && order.bidPerShare > 0 && (

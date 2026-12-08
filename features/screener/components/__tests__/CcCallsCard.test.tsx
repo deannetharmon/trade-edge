@@ -104,4 +104,13 @@ describe('CcCallsCard (METU)', () => {
     expect(tags[0]).toHaveTextContent('OI 212');
     expect(tags[0]).toHaveAttribute('title', 'Open interest 212, under your 500 minimum');
   });
+  it('shows the Bid-Mid cost in dollars, gray, with no Good/OK/Poor tag', () => {
+    render(<CcCallsCard grid={grid} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    expect(screen.queryAllByTestId('cc-card-gap')).toHaveLength(0);
+    const costs = screen.getAllByTestId('cc-card-bidmid').map(e => e.textContent);
+    // $27 bid 0.40 mid 0.45 -> $5; $28 bid 0.25 mid 0.30 -> $5; $26 bid 0.65 mid 0.67 -> $2.
+    expect(costs).toEqual(expect.arrayContaining(['$5', '$2']));
+    expect(screen.getByTestId('cc-rec-bidmid').textContent).toMatch(/^\$\d+$/);
+    expect(document.body.textContent).not.toMatch(/Poor|Price gap/);
+  });
 });
