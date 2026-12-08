@@ -113,9 +113,9 @@ export interface CcStartHere {
   pickKey: string | null;
 }
 
-export function buildCcStartHere(model: CcCardModel, i: { symbol: string; shares: number; basis: number | null; price: number | null; pick?: { expiration: string; strike: number } | null }): CcStartHere {
+export function buildCcStartHere(model: CcCardModel, i: { symbol: string; shares: number; basis: number | null; paidBasis?: number | null; price: number | null; pick?: { expiration: string; strike: number } | null }): CcStartHere {
   const down = i.basis !== null && i.price !== null ? (i.price - i.basis) * i.shares : null;
-  const holding = `You own ${i.shares} ${i.symbol}${i.basis !== null ? ` at ${'$' + i.basis.toFixed(2)}` : ''}${i.price !== null ? `, now ${'$' + i.price.toFixed(2)}` : ''}${down === null ? '' : down < 0 ? `, down ${money(down)}` : `, up ${money(down)}`}.`;
+  const holding = `You own ${i.shares} ${i.symbol}${i.basis === null ? '' : i.paidBasis != null ? `: $${i.paidBasis.toFixed(2)} paid, $${i.basis.toFixed(2)} after put premium` : ` at $${i.basis.toFixed(2)}`}${i.price !== null ? `, now ${'$' + i.price.toFixed(2)}` : ''}${down === null ? '' : down < 0 ? `, down ${money(down)}` : `, up ${money(down)}`}.`;
   const lines: string[] = [];
   const pickRow = i.pick ? [...model.ahead, ...model.loss, ...model.unknownCost].find(r => r.expiration === i.pick!.expiration && r.strike === i.pick!.strike) ?? null : null;
   const aheadTop = [pickRow && pickRow.net !== null && pickRow.net >= 0 ? pickRow : null, ...model.ahead].filter((r, k, a): r is CcCardRow => r !== null && a.indexOf(r) === k).slice(0, 2);
@@ -155,9 +155,11 @@ export function ccSellAgain(i: { today: string; cost: number | null; price: numb
   const o = premiumOverTime({ cost: i.cost, price: i.price, mid: i.mid, dte: i.dte, shares: i.shares });
   if (o === null) return null;
   const rows = o.steps.map(s => ({ sales: s.sales, endsOn: addDays(i.today, s.sales * i.dte), totalPremium: s.totalPremium, costBasisAfter: s.costBasisAfter, stillUnderWater: s.stillUnderWater, recovered: s.recovered }));
+  // Only whole calls can be sold, so round up from the unrounded figure.
+  const wholeSales = o.salesToRecover === null ? 0 : Math.ceil((i.cost! - i.price!) / i.mid - 1e-9);
   const sentence = o.salesToRecover === null
     ? `Each sale pays ${money(o.premiumPerSale)} every ${i.dte} days (about ${money(o.perDay)} a day).`
-    : `About ${o.salesToRecover} sales (${Math.round(o.salesToRecover * i.dte)} days) to bring your cost down to today's price, at ${money(o.premiumPerSale)} per sale every ${i.dte} days.`;
+    : `About ${wholeSales} ${wholeSales === 1 ? 'sale' : 'sales'} (${wholeSales * i.dte} days) to bring your cost down to today's price, at ${money(o.premiumPerSale)} per sale every ${i.dte} days.`;
   return { summary: o, rows, sentence };
 }
 

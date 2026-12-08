@@ -5,8 +5,8 @@ import userEvent from '@testing-library/user-event';
 import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
 
 vi.mock('@/features/trade-map/TradeMapView', () => ({
-  default: ({ prefill, embedded }: { prefill?: { symbol?: string; strategy?: string; strike?: number }; embedded?: boolean }) => (
-    <div data-testid="map-stub">{`${prefill?.symbol}|${prefill?.strategy}|${prefill?.strike}|embedded=${String(embedded)}`}</div>
+  default: ({ prefill, embedded, cardBasis }: { prefill?: { symbol?: string; strategy?: string; strike?: number }; embedded?: boolean; cardBasis?: { basis: number; paid: number | null } }) => (
+    <div data-testid="map-stub" data-basis={cardBasis?.basis} data-paid={cardBasis?.paid ?? ''}>{`${prefill?.symbol}|${prefill?.strategy}|${prefill?.strike}|embedded=${String(embedded)}`}</div>
   ),
 }));
 import { CcCallsCard } from '../CcCallsCard';
@@ -26,6 +26,13 @@ const th = { border: 'b', text: 't', textMuted: 'm', textFaint: 'f' };
 const blocked = { calls: [{ expiration: '2026-12-18', dte: 11, strike: 29, bid: 0, ask: 0.05, openInterest: 0, reason: 'no-market' as const }], total: 21 };
 
 describe('CcCallsCard (METU)', () => {
+  it('Details gets the same cost the list uses', async () => {
+    render(<CcCallsCard grid={{ ...grid, paidBasis: 28.5 }} symbol="METU" shares={100} th={th} themeName="dark" />);
+    await userEvent.click(screen.getAllByTestId('cc-card-details-btn')[0]);
+    expect(screen.getByTestId('map-stub')).toHaveAttribute('data-basis', '26.94');
+    expect(screen.getByTestId('map-stub')).toHaveAttribute('data-paid', '28.5');
+  });
+
   it('answers first: holding, a goal picker and one recommended call with income, shares and total', async () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
     const s = screen.getByTestId('cc-start-here');

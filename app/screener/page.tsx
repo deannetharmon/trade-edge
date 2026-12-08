@@ -1558,7 +1558,7 @@ function runCcChecklist(
   ccRules: CcRulesType,
   capacity: CoveredCallCapacity,
   trendResult?: TrendResult,
-  basisOpts?: { basisSource?: 'typed' | 'adjusted' | 'broker' | null },
+  basisOpts?: { basisSource?: 'typed' | 'adjusted' | 'broker' | null; paidBasis?: number | null },
   // CC-SIMPLIFY-0001 Phase 2: the scan grades wide open (ccRules) so the results-screen view can re-pick; the strike
   // grid and the "left out" counts keep the user's own rules.
   gridRules: CcRulesType = ccRules,
@@ -1658,7 +1658,7 @@ function runCcChecklist(
     }),
     ccFloorInfo: { floor: ccFloor.floor, price },
     ccBasis: { basis: capacity.costBasis ?? null, source: basisOpts?.basisSource ?? null },
-    ccGrid: ccGridBuilt,
+    ccGrid: ccGridBuilt && { ...ccGridBuilt, paidBasis: basisOpts?.paidBasis ?? null },
     ccExclusionNote: bestCandidate && capacityCheck.status !== 'fail'
       ? formatCcHiddenNote(diagnoseCcExclusions(chainData, { rules: gridRules, capacity, stockPrice: price, earningsDate }), gridRules)
       : null,
@@ -11600,7 +11600,7 @@ export default function Home() {
             const capacity = applyTypedBasis(ccBasisSettings, symbol, brokerCapacity, adjustedBasisValue);
             // CC-SIMPLIFY-0001 Phase 2: the scan only fetches (tickers + DTE). It grades wide open and keeps the pool of
             // calls the safety gates let through; delta and width are a view the results screen applies without a rescan.
-            const basisOpts = { basisSource: resolvedBasis.source };
+            const basisOpts = { basisSource: resolvedBasis.source, paidBasis: resolvedBasis.source === 'adjusted' ? brokerCapacity.costBasis : null };
             const ccPool = buildCcPool(chainData, { dteMin: rules.DTE_MIN, dteMax: rules.DTE_MAX, stockPrice: price, costBasis: capacity.costBasis });
             const scanned = runCcChecklist(symbol, chainData, price, metrics, ccScanRules(rules), capacity, trendResult, basisOpts, rules);
             result = {

@@ -42,6 +42,13 @@ describe('ccCardView METU fixtures', () => {
     expect(r27.grade).toBe('Poor');
     expect(m.loss.find(x => x.strike === 26)!.grade).toBe('OK');
   });
+  it('shows paid cost and cost after put premium, and whole sales to recover', () => {
+    const s = buildCcStartHere(m, { symbol: 'METU', shares: 100, basis: 26.94, paidBasis: 28.5, price: 23.46 });
+    expect(s.holding).toBe('You own 100 METU: $28.50 paid, $26.94 after put premium, now $23.46, down $348.');
+    const a = ccSellAgain({ today: '2026-12-07', cost: 26.94, price: 23.46, mid: 0.97, dte: 17 })!;
+    expect(a.sentence).toContain('About 4 sales (68 days)');
+  });
+
   it('start here sentence', () => {
     const s = buildCcStartHere(m, { symbol: 'METU', shares: 100, basis: 26.94, price: 23.45, pick: { expiration: '2026-12-18', strike: 27 } });
     expect(s.holding).toBe('You own 100 METU at $26.94, now $23.45, down $349.');

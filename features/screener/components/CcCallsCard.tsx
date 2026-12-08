@@ -35,7 +35,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
   onSell?: (cell: CcGridCell) => void;
 }) {
   const model = useMemo(() => buildCcCardModel(grid, blocked), [grid, blocked]);
-  const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.stockPrice, pick]);
+  const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, paidBasis: grid.paidBasis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.paidBasis, grid.stockPrice, pick]);
   const [goal, setGoal] = useState<CcGoal>(DEFAULT_CC_GOAL);
   const rec = useMemo(() => ccGoalRecommendation(model, grid, goal, shares), [model, grid, goal, shares]);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
           <button type="button" onClick={() => setOpenKey(null)} className={`text-[11px] underline ${th.textFaint}`}>Close</button>
         </div>
         <div data-testid="cc-card-trademap">
-          <TradeMapView theme={themeName} embedded prefill={{ symbol, strategy: 'cc', expiry: r.expiration, strike: r.strike }} />
+          <TradeMapView theme={themeName} embedded prefill={{ symbol, strategy: 'cc', expiry: r.expiration, strike: r.strike }} cardBasis={grid.basis === null ? undefined : { basis: grid.basis, paid: grid.paidBasis ?? null }} />
         </div>
         <div>
           <p className={`text-[12px] font-bold ${th.text}`}>1. Where {symbol} ends up on {ccExpirationLabel(r.expiration)}, and what you net ({strikeText(r.strike)} call, {r.dte} days)</p>

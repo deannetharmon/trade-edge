@@ -45,6 +45,7 @@ import { buildCurve } from '@/lib/trademap/graphModel';
 import { CC_GOALS, type CcGoal } from '@/lib/scans/ccGridView';
 import { fetchCcBasisSettings } from '@/features/screener/useCcBasisSettings';
 import { resolveCcBasis, type CcBasisSource } from '@/lib/ccBasis/ccBasisSettings';
+import { ccPremiumPerShare } from '@/lib/scans/ccPremium';
 import { getCoveredCallCapacityReport } from '@/lib/scans/tastytrade-client';
 import { expiryMetrics, shareLeg } from '@/lib/trademap/strategyLegs';
 import {
@@ -76,7 +77,7 @@ function money(v: number | null): string {
  * `prefill` opens the map on a given trade without reading the page address, so the screener can embed it inside a covered-call
  * card (CC-VISIBILITY-0001 item 1e). `embedded` is display only: no symbol box and no Send. Without these props the page behaves as before.
  */
-export default function TradeMapView({ theme, prefill, embedded = false }: { theme: Theme; prefill?: TradeMapPrefill; embedded?: boolean }) {
+export default function TradeMapView({ theme, prefill, embedded = false, cardBasis }: { theme: Theme; prefill?: TradeMapPrefill; embedded?: boolean; cardBasis?: { basis: number; paid: number | null } }) {
   const th = THEMES[theme];
   const [symbolInput, setSymbolInput] = useState('SPY');
   const [symbol, setSymbol] = useState<string | null>(null);
@@ -239,17 +240,21 @@ export default function TradeMapView({ theme, prefill, embedded = false }: { the
   const typedBasis = parseFloat(costBasisText);
   const costBasis = useMemo(() => {
     if (Number.isFinite(typedBasis) && typedBasis > 0) return typedBasis;
+    if (cardBasis) return cardBasis.basis; // the same cost the card's list uses
     if (held?.basis != null) return held.basis;
     return spot != null ? Math.round(spot * 100) / 100 : null;
-  }, [typedBasis, held, spot]);
+  }, [typedBasis, cardBasis, held, spot]);
   const basisNote = Number.isFinite(typedBasis) && typedBasis > 0 ? 'your entry'
+    : cardBasis ? (cardBasis.paid != null ? `$${cardBasis.paid.toFixed(2)} paid, $${cardBasis.basis.toFixed(2)} after put premium` : 'same cost as the list')
     : held?.basis != null ? (held.source === 'broker' ? 'from your broker' : 'your saved basis')
     : held == null ? 'loading your holding…' : 'not held, using today\'s price';
   const legs = useMemo(() => {
     const opt = built?.legs ?? null;
     if (!opt || strategy !== 'cc') return opt;
-    return costBasis != null && exp ? [shareLeg(costBasis, exp.date), ...opt] : null;
-  }, [built, strategy, costBasis, exp]);
+    // Inside a card, price the call as the list does (mid rounded down to the cent).
+    const priced = cardBasis ? opt.map(l => ({ ...l, entryPrice: ccPremiumPerShare(l.entryPrice) })) : opt;
+    return costBasis != null && exp ? [shareLeg(costBasis, exp.date), ...priced] : null;
+  }, [built, strategy, costBasis, exp, cardBasis]);
   const em = legs ? expiryMetrics(legs) : null;
   const params = useMemo(() => ({ ...DEFAULT_PRICING_PARAMS, dividendYield: metrics?.dividendYield ?? 0, ivMultiplier: ivMult }), [metrics, ivMult]);
   const effRange = rangePct ?? (expectedMove != null ? Math.min(0.5, Math.max(0.05, expectedMove)) : 0.2);
