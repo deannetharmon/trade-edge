@@ -10,7 +10,7 @@ import { useMemo, useState } from 'react';
 import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
 import type { CcBlockedCall } from '@/lib/scans/ccBlocked';
 import { buildCcCardModel, buildCcStartHere, ccExpiryResults, CC_RECOVER_LABEL, ccCardExpirations, ccGoalRecommendation, type CcCardGoal, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
-import { CC_GOALS, DEFAULT_CC_GOAL, type CcGoal } from '@/lib/scans/ccGridView';
+import { CC_GOALS, DEFAULT_CC_GOAL, ccStockMovePct, type CcGoal } from '@/lib/scans/ccGridView';
 import { ccExpirationLabel } from '@/lib/scans/ccGuidance';
 import TradeMapView from '@/features/trade-map/TradeMapView';
 import type { Theme as MapTheme } from '@/lib/theme';
@@ -21,7 +21,7 @@ const money = (n: number) => `$${Math.round(Math.abs(n)).toLocaleString('en-US')
 const signed = (n: number) => `${n < 0 ? '-' : '+'}${money(n)}`;
 const strikeText = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const todayIso = () => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const COLS = 'grid grid-cols-[1.1fr_1fr_1.3fr_0.9fr_1.8fr_auto] gap-x-3 items-start';
+const COLS = 'grid grid-cols-[1.2fr_0.8fr_0.8fr_0.8fr_0.8fr_1.2fr_auto] gap-x-3 items-start';
 
 const GOAL_HINT: Record<CcCardGoal, string> = {
   upside: 'Least likely to be called',
@@ -105,23 +105,25 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
     const open = openKey === r.key;
     const gradeTone = r.grade === 'Poor' ? 'text-amber-300' : r.grade === 'OK' ? 'text-yellow-300' : 'text-emerald-400';
     return (
-      <div key={r.key} data-testid="cc-card-row" className={`border-t ${th.border} py-2`}>
+      <div key={r.key} data-testid="cc-card-row" className={`border-t ${th.border} px-2 py-2 hover:bg-slate-500/10`}>
         <div className={`${COLS} text-[12px]`}>
           <div className={th.text}>
-            <span className="font-bold">{strikeText(r.strike)} call</span>
+            <span className="font-bold">{strikeText(r.strike)}</span>
             {rec && rec.row.key === r.key && <span data-testid="cc-card-recommended" className="ml-1.5 rounded border border-emerald-500 px-1 text-[10px] font-bold text-emerald-300">Recommended</span>}
             {pickKey === r.key && <span data-testid="cc-card-pick" className="ml-1.5 rounded border border-cyan-500 px-1 text-[10px] font-bold text-cyan-300">Screener pick</span>}
-            <div className={th.textFaint}>expires {ccExpirationLabel(r.expiration)}, {r.dte} days</div>
           </div>
-          <div className={th.text}><span className="font-semibold">{money(r.collect)}</span><div className={th.textFaint}>collected now, for {r.dte} days</div></div>
+          <div className={`font-semibold ${th.text}`}>{money(r.collect)}</div>
+          <div className={th.textMuted} title={`Called only if ${symbol} is above ${strikeText(r.strike)} on ${ccExpirationLabel(r.expiration)}`}>{(() => { const m = ccStockMovePct(grid, r.cell); return m === null ? '—' : m <= 0 ? 'now' : `+${m}%`; })()}</div>
+          <div className={th.text} title={r.oneIn !== null ? `Roughly 1 in ${r.oneIn} chance it is called` : undefined}>{Math.round(r.chance * 100)}%</div>
           <div>
-            {r.net === null ? <span className={th.textFaint}>— (cost unknown)</span> : (
-              <><span className={`font-semibold ${r.net >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{signed(r.net)} {r.net >= 0 ? 'profit' : 'loss'}</span>
-                <div className={th.textFaint}>if called on {ccExpirationLabel(r.expiration)}</div></>
+            {r.net === null ? <span className={th.textFaint} title="Cost basis unknown">—</span> : (
+              <span className={`font-semibold ${r.net >= 0 ? 'text-emerald-400' : 'text-red-400'}`} title={`${r.net >= 0 ? 'Profit' : 'Loss'} if called away on ${ccExpirationLabel(r.expiration)}`}>{signed(r.net)}</span>
             )}
           </div>
-          <div className={th.text}>{Math.round(r.chance * 100)}%<div className={th.textFaint}>{r.oneIn !== null ? `roughly 1 in ${r.oneIn}` : ''}</div></div>
-          <div className={th.textMuted}>{r.grade && <span className={`font-semibold ${gradeTone}`}>{r.grade}. </span>}{r.headsUp}</div>
+          <div className="flex flex-wrap items-center gap-1.5" title={r.headsUp}>
+            {r.grade && <span data-testid="cc-card-gap" className={`rounded border border-current px-1.5 text-[11px] font-semibold ${gradeTone}`}>{r.grade}{r.gapPct !== null ? ` ${Math.round(r.gapPct)}%` : ''}</span>}
+            {r.cell.thinOi && <span data-testid="cc-card-thin" className={`rounded border ${th.border} px-1.5 text-[11px] ${th.textMuted}`}>Thin</span>}
+          </div>
           <div className="flex gap-1.5">
             {onSell && <button type="button" data-testid="cc-card-sell" onClick={e => { e.stopPropagation(); onSell(r.cell); }} className="rounded-lg border border-cyan-500 px-2.5 py-1 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell</button>}
             <button type="button" data-testid="cc-card-details-btn" aria-expanded={open} onClick={e => { e.stopPropagation(); setOpenKey(open ? null : r.key); }} className={`rounded-lg border ${th.border} px-2.5 py-1 text-[11px] font-bold ${th.textMuted}`}>{open ? 'Close' : 'Details'}</button>
@@ -133,18 +135,24 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
   };
 
   const header = (
-    <div className={`${COLS} pb-1 text-[10px] font-semibold uppercase tracking-wide ${th.textFaint}`}>
-      <div>Call and expiry</div><div>You collect</div><div>If it is called away you net</div><div>Chance it is called</div><div>Heads up</div><div />
+    <div className={`${COLS} border-b-2 ${th.border} px-2 py-1.5 text-[11px] font-bold uppercase tracking-wide ${th.textMuted}`}>
+      <div>Call</div><div>Collect</div><div title="How far the stock must rise for this call to be called away">Rise needed</div><div>Chance called</div><div>If called</div><div title="Gap between buy and sell price, as a percent of the mid. Wide gaps: start at the mid price.">Price gap</div><div />
     </div>
   );
+  const groupTone = (testId: string) => testId === 'cc-group-ahead'
+    ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300'
+    : testId === 'cc-group-loss' ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-slate-500/60 bg-slate-500/10 text-slate-200';
   const group = (title: string, rows: CcCardRow[], testId: string) => rows.length === 0 ? null : (
-    <div data-testid={testId} className="mt-3">
-      <p className={`text-[12px] font-bold ${th.text}`}>{title} ({rows.length})</p>
+    <div data-testid={testId} className={`mt-5 overflow-hidden rounded-lg border-2 ${th.border}`}>
+      <div className={`flex items-center justify-between border-b-2 px-3 py-2 ${groupTone(testId)}`}>
+        <p className="text-[14px] font-bold">{title}</p>
+        <span className="rounded-full border border-current px-2 text-[12px] font-bold">{rows.length}</span>
+      </div>
       {header}
       {rows.map((r, i) => (
         <div key={r.key}>
           {(i === 0 || rows[i - 1].expiration !== r.expiration) && (
-            <p data-testid="cc-expiry-heading" className={`pt-2 text-[11px] font-bold ${th.textMuted}`}>{ccExpirationLabel(r.expiration)} · {r.dte} days</p>
+            <p data-testid="cc-expiry-heading" className={`border-y ${th.border} bg-slate-500/15 px-2 py-1 text-[12px] font-bold ${th.text}`}>{ccExpirationLabel(r.expiration)} · {r.dte} days</p>
           )}
           {row(r)}
         </div>
@@ -195,7 +203,8 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
               <div><div className={th.textFaint}>Total if called on {ccExpirationLabel(rec.row.expiration)}</div>
                 <div className={`text-[16px] font-bold ${rec.total === null ? th.textFaint : rec.total >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{rec.total === null ? '—' : `${signed(rec.total)} ${rec.total >= 0 ? 'profit' : 'loss'}`}</div></div>
             </div>
-            <p className={`mt-2 text-[12px] ${th.textMuted}`}>{rec.sentence} {rec.row.headsUp}</p>
+            <p data-testid="cc-rec-outcomes" className={`mt-2 text-[13px] font-semibold ${th.text}`}>{rec.outcomes}</p>
+            <p className={`mt-1 text-[12px] ${th.textMuted}`}>{rec.sentence} {rec.row.headsUp}</p>
             <p data-testid="cc-rec-why" className={`mt-1 text-[11px] ${th.textFaint}`}>{rec.why}</p>
             <div className="mt-2 flex gap-2">
               {onSell && <button type="button" data-testid="cc-rec-sell" onClick={e => { e.stopPropagation(); onSell(rec.row.cell); }} className="rounded-lg border border-cyan-500 px-3 py-1.5 text-[12px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell this call</button>}
@@ -203,7 +212,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
             </div>
           </div>
         ) : <p data-testid="cc-rec-none" className={`mt-2 text-[12px] ${th.textFaint}`}>{goal === 'recover' ? 'No call in this expiration comes out even or ahead if called. Try another expiration, or choose a different goal.' : 'No call in this window can be sold.'}</p>}
-        <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry.</p>
+        <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry. Start at the mid price. Hover a figure for detail.</p>
       </div>
       <div className="overflow-x-auto"><div className="min-w-[760px]">
         {group('Calls that come out even or ahead if called away', model.ahead, 'cc-group-ahead')}

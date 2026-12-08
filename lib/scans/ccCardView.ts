@@ -178,6 +178,20 @@ export interface CcGoalRecommendation {
   sentence: string;
   /** Why this call was picked for the goal, in plain words. */
   why: string;
+  /** Both outcomes in plain words, the likelier one first. */
+  outcomes: string;
+}
+
+const usd = (n: number) => `$${Math.round(Math.abs(n)).toLocaleString('en-US')}`;
+const signedUsd = (n: number) => `${n < 0 ? '-' : '+'}${usd(n)}`;
+
+/** Two outcomes, likelier first: not called (keep the premium and the shares) and called (shares sold at the strike). Chances come from the call's delta. */
+export function ccOutcomeLine(row: CcCardRow, shares: number): string {
+  const called = Math.round(row.chance * 100);
+  const notCalled = 100 - called;
+  const keep = `Not called (${notCalled}%): you keep ${usd(row.collect)} and your ${shares} shares.`;
+  const sold = `Called (${called}%): your shares sell at ${row.strike % 1 === 0 ? `$${row.strike}` : `$${row.strike.toFixed(2)}`}${row.net === null ? '.' : ` for a total of ${signedUsd(row.net)}.`}`;
+  return notCalled >= called ? `Most likely, ${keep} Less likely, ${sold}`.replace('Most likely, Not', 'Most likely: not').replace('Less likely, Called', 'Less likely: called') : `Most likely, ${sold} Less likely, ${keep}`.replace('Most likely, Called', 'Most likely: called').replace('Less likely, Not', 'Less likely: not');
 }
 
 const goalWords: Record<CcCardGoal, string> = {
@@ -197,7 +211,7 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcC
     const stock = grid.basis === null ? null : Math.round((best.strike - grid.basis) * shares * 100) / 100;
     const chance = best.oneIn !== null ? ` Roughly 1 in ${best.oneIn} chance it is called.` : '';
     const why = `Why this one: of the calls that never lose money if called (premium included), this pays the most (${Math.round(best.chance * 100)}% chance of being called).`;
-    return { goal, label: CC_RECOVER_LABEL, row: best, income: best.collect, stock, total: best.net, sentence: `${goalWords.recover}${chance}`, why };
+    return { goal, label: CC_RECOVER_LABEL, row: best, income: best.collect, stock, total: best.net, sentence: `${goalWords.recover}`, why, outcomes: ccOutcomeLine(best, shares) };
   }
   const rows = [...model.ahead, ...model.loss, ...model.unknownCost].filter(inExpiry);
   if (rows.length === 0) return null;
@@ -214,7 +228,7 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcC
   const why = inRange > 0
     ? `Why this one: ${g.label} looks for calls with a ${pct(g.min)}-${pct(g.max)} chance of being called. This one is ${mine}%, the closest to the middle of that range${inRange > 1 ? ` of ${inRange} calls in range` : ''}.`
     : `Why this one: no call has a ${pct(g.min)}-${pct(g.max)} chance of being called for ${g.label}, so this is the closest (${mine}%).`;
-  return { goal, label: g.label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}${chance}`, why };
+  return { goal, label: g.label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}`, why, outcomes: ccOutcomeLine(row, shares) };
 }
 
 /** Expirations that have at least one sellable call, soonest first, with days. The first is the default for the goal picks. */
