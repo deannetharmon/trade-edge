@@ -181,7 +181,7 @@ export interface CcGoalRecommendation {
 }
 
 const goalWords: Record<CcCardGoal, string> = {
-  recover: 'Never sells your shares below your cost: if it is called you still come out even or ahead. Pays the most among calls like that.',
+  recover: 'If it is called you still come out even or ahead once the premium is counted (the shares alone may sell below your cost). Pays the most among calls like that.',
   upside: 'Keeps more of the stock\'s upside: it is less likely to be called.',
   balanced: 'A middle path between income and keeping your shares.',
   income: 'Pays more now, and is more likely to be called.',
@@ -196,7 +196,7 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcC
     if (!best) return null;
     const stock = grid.basis === null ? null : Math.round((best.strike - grid.basis) * shares * 100) / 100;
     const chance = best.oneIn !== null ? ` Roughly 1 in ${best.oneIn} chance it is called.` : '';
-    const why = `Why this one: of the calls that never lose money if called, this pays the most (${Math.round(best.chance * 100)}% chance of being called).`;
+    const why = `Why this one: of the calls that never lose money if called (premium included), this pays the most (${Math.round(best.chance * 100)}% chance of being called).`;
     return { goal, label: CC_RECOVER_LABEL, row: best, income: best.collect, stock, total: best.net, sentence: `${goalWords.recover}${chance}`, why };
   }
   const rows = [...model.ahead, ...model.loss, ...model.unknownCost].filter(inExpiry);
