@@ -82,7 +82,7 @@ import { defaultLookupDeps } from '@/lib/tradeLookup/defaultDeps';
 import { CcTradeModal, type CcOrderInput } from '@/features/screener/components/CcTradeModal';
 import { defaultCcOrderDeps } from '@/lib/scans/ccOrderDeps';
 import { summarizeFailReasons } from '@/lib/screener/failReasonSummary';
-import { ccOrderInputFromScanResult } from '@/lib/scans/ccScanOrderInput';
+import { ccOrderInputFromScanResult, ccOrderInputFromCell } from '@/lib/scans/ccScanOrderInput';
 import { calculateCspScore } from '@/lib/scans/cspScore';
 import { scoreBand, capScoreBandByReturn, returnCapNote, type ScoreBandFloors } from '@/lib/scans/scoreBands';
 import { CspScoreBadge, CspScoreBreakdownPanel, SCORE_BAND_BORDER_L } from '@/features/screener/components/CspScoreBreakdown';
@@ -6696,15 +6696,8 @@ const strategyScores = useMemo(() => {
   // CC-VISIBILITY-0001 card: Sell on any row opens the same order path for that call; RSI is advice only and never blocks.
   const ccSellFromCard = (cell: CcGridCell) => {
     if (!onTradeCc) return;
-    const base = ccOrderInputFromScanResult(result);
-    if (base === null) return;
-    const isScanPick = cell.expiration === base.expiration && cell.strike === base.strike;
-    const order: CcOrderInput | undefined = isScanPick ? undefined : {
-      symbol: result.symbol, occSymbol: cell.occSymbol, strike: cell.strike, expiration: cell.expiration, dte: cell.dte,
-      delta: cell.delta, midPerShare: parseFloat(cell.premiumPerShare.toFixed(2)), isIndex: result.underlyingType === 'index',
-      initialQuantity: base.initialQuantity, stockPrice: base.stockPrice, typedBasis: base.typedBasis,
-      bidPerShare: cell.bid, askPerShare: cell.ask, wide: cell.wide,
-    };
+    const order = ccOrderInputFromCell(result, cell);
+    if (order === null) return;
     ccRsiGuard.request(() => onTradeCc(result, order));
   };
   const ccRsiAdvice = (() => { const b = ccRsiBand({ rsi: rsi14, floor: ccRsiCutoff }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })();
@@ -13540,6 +13533,7 @@ export default function Home() {
                       textFaintClassName={th.textFaint}
                       textMutedClassName={th.textMuted}
                       renderRowAction={r => renderCcEarningsRescreen(r, th)}
+                      renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
                       renderRowMeta={r => r.strategy === 'CC' ? <RsiCallsChips symbol={r.symbol} rsi={trendRsiForDisplay(r.trendResult?.metrics)} price={r.price} costBasis={r.ccRegrade?.capacity.costBasis ?? null} /> : null}
                     />
                   )}
@@ -13827,6 +13821,7 @@ export default function Home() {
                     textFaintClassName={th.textFaint}
                     textMutedClassName={th.textMuted}
                     renderRowAction={r => renderCcEarningsRescreen(r, th)}
+                      renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
                       renderRowMeta={r => r.strategy === 'CC' ? <RsiCallsChips symbol={r.symbol} rsi={trendRsiForDisplay(r.trendResult?.metrics)} price={r.price} costBasis={r.ccRegrade?.capacity.costBasis ?? null} /> : null}
                   />
                   {activeSession && activeSession.mode === 'rank' && (
