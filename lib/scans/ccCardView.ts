@@ -162,8 +162,11 @@ export function ccSellAgain(i: { today: string; cost: number | null; price: numb
 }
 
 // ── Goal recommendation (Dean 12/7: "tell me what I should do") ─────────────────────────────────
+export type CcCardGoal = CcGoal | 'recover';
+export const CC_RECOVER_LABEL = 'Recover my cost';
+
 export interface CcGoalRecommendation {
-  goal: CcGoal;
+  goal: CcCardGoal;
   label: string;
   row: CcCardRow;
   /** What the call pays now, dollars (income). */
@@ -177,15 +180,26 @@ export interface CcGoalRecommendation {
   why: string;
 }
 
-const goalWords: Record<CcGoal, string> = {
+const goalWords: Record<CcCardGoal, string> = {
+  recover: 'Never sells your shares below your cost: if it is called you still come out even or ahead. Pays the most among calls like that.',
   upside: 'Keeps more of the stock\'s upside: it is less likely to be called.',
   balanced: 'A middle path between income and keeping your shares.',
   income: 'Pays more now, and is more likely to be called.',
 };
 
 /** One recommended call for the goal, from every sellable call. A wide price gap does not rule a call out; it is flagged on the row. */
-export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcGoal, shares: number, expiration?: string | null): CcGoalRecommendation | null {
-  const rows = [...model.ahead, ...model.loss, ...model.unknownCost].filter(r => !expiration || r.expiration === expiration);
+export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcCardGoal, shares: number, expiration?: string | null): CcGoalRecommendation | null {
+  const inExpiry = (r: CcCardRow) => !expiration || r.expiration === expiration;
+  if (goal === 'recover') {
+    // Strike at or above cost: being called is never a loss. Most premium wins; a lower chance of being called breaks ties.
+    const best = model.ahead.filter(inExpiry).sort((a, b) => b.collect - a.collect || a.chance - b.chance)[0];
+    if (!best) return null;
+    const stock = grid.basis === null ? null : Math.round((best.strike - grid.basis) * shares * 100) / 100;
+    const chance = best.oneIn !== null ? ` Roughly 1 in ${best.oneIn} chance it is called.` : '';
+    const why = `Why this one: of the calls that never lose money if called, this pays the most (${Math.round(best.chance * 100)}% chance of being called).`;
+    return { goal, label: CC_RECOVER_LABEL, row: best, income: best.collect, stock, total: best.net, sentence: `${goalWords.recover}${chance}`, why };
+  }
+  const rows = [...model.ahead, ...model.loss, ...model.unknownCost].filter(inExpiry);
   if (rows.length === 0) return null;
   const cell = pickDefaultAnchor(rows.map(r => r.cell), goal);
   const row = cell ? rows.find(r => r.cell === cell) ?? null : null;

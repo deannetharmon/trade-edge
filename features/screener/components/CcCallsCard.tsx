@@ -9,7 +9,7 @@
 import { useMemo, useState } from 'react';
 import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
 import type { CcBlockedCall } from '@/lib/scans/ccBlocked';
-import { buildCcCardModel, buildCcStartHere, ccExpiryResults, ccCardExpirations, ccGoalRecommendation, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
+import { buildCcCardModel, buildCcStartHere, ccExpiryResults, CC_RECOVER_LABEL, ccCardExpirations, ccGoalRecommendation, type CcCardGoal, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
 import { CC_GOALS, DEFAULT_CC_GOAL, type CcGoal } from '@/lib/scans/ccGridView';
 import { ccExpirationLabel } from '@/lib/scans/ccGuidance';
 import TradeMapView from '@/features/trade-map/TradeMapView';
@@ -36,7 +36,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
 }) {
   const model = useMemo(() => buildCcCardModel(grid, blocked), [grid, blocked]);
   const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.stockPrice, pick]);
-  const [goal, setGoal] = useState<CcGoal>(DEFAULT_CC_GOAL);
+  const [goal, setGoal] = useState<CcCardGoal>(DEFAULT_CC_GOAL);
   const expirations = useMemo(() => ccCardExpirations(model), [model]);
   const [expiryChoice, setExpiryChoice] = useState<string | null>(null);
   const expiry = expiryChoice && expirations.some(e => e.expiration === expiryChoice) ? expiryChoice : expirations[0]?.expiration ?? null;
@@ -157,6 +157,8 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
             <button key={g} type="button" data-testid={`cc-goal-${g}`} aria-pressed={goal === g} onClick={() => setGoal(g)}
               className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${goal === g ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : `${th.border} ${th.textMuted}`}`}>{CC_GOALS[g].label}</button>
           ))}
+          <button type="button" data-testid="cc-goal-recover" aria-pressed={goal === 'recover'} onClick={() => setGoal('recover')}
+            className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${goal === 'recover' ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : `${th.border} ${th.textMuted}`}`}>{CC_RECOVER_LABEL}</button>
         </div>
         {expirations.length > 1 && (
           <>
@@ -186,7 +188,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
               <button type="button" data-testid="cc-rec-details" onClick={e => { e.stopPropagation(); setOpenKey(rec.row.key); }} className={`rounded-lg border ${th.border} px-3 py-1.5 text-[12px] font-bold ${th.textMuted}`}>Details</button>
             </div>
           </div>
-        ) : <p className={`mt-2 text-[12px] ${th.textFaint}`}>No call in this window can be sold.</p>}
+        ) : <p data-testid="cc-rec-none" className={`mt-2 text-[12px] ${th.textFaint}`}>{goal === 'recover' ? 'No call in this expiration comes out even or ahead if called. Try another expiration, or choose a different goal.' : 'No call in this window can be sold.'}</p>}
         <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry.</p>
       </div>
       <div className="overflow-x-auto"><div className="min-w-[760px]">

@@ -111,3 +111,17 @@ describe('why this pick', () => {
     expect(r.why).toMatch(/^Why this one: Balanced looks for calls with a 20%-35% chance of being called\. This one is \d+%/);
   });
 });
+
+describe('Recover my cost goal', () => {
+  const m = buildCcCardModel(grid);
+  it('picks the highest premium among calls that are even or ahead if called', () => {
+    const r = ccGoalRecommendation(m, grid, 'recover', 100)!;
+    expect(r.row.net).not.toBeNull();
+    expect(r.row.net!).toBeGreaterThanOrEqual(0);
+    expect(r.row.collect).toBe(Math.max(...m.ahead.map(x => x.collect)));
+    expect(r.label).toBe('Recover my cost');
+  });
+  it('returns null when nothing is even or ahead in the expiration', () => {
+    expect(ccGoalRecommendation({ ...m, ahead: [] }, grid, 'recover', 100)).toBeNull();
+  });
+});
