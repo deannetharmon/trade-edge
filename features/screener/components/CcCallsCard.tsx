@@ -9,7 +9,7 @@
 import { useMemo, useState } from 'react';
 import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
 import type { CcBlockedCall } from '@/lib/scans/ccBlocked';
-import { buildCcCardModel, buildCcStartHere, ccExpiryResults, ccGoalRecommendation, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
+import { buildCcCardModel, buildCcStartHere, ccExpiryResults, ccCardExpirations, ccGoalRecommendation, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
 import { CC_GOALS, DEFAULT_CC_GOAL, type CcGoal } from '@/lib/scans/ccGridView';
 import { ccExpirationLabel } from '@/lib/scans/ccGuidance';
 import TradeMapView from '@/features/trade-map/TradeMapView';
@@ -37,7 +37,10 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
   const model = useMemo(() => buildCcCardModel(grid, blocked), [grid, blocked]);
   const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.stockPrice, pick]);
   const [goal, setGoal] = useState<CcGoal>(DEFAULT_CC_GOAL);
-  const rec = useMemo(() => ccGoalRecommendation(model, grid, goal, shares), [model, grid, goal, shares]);
+  const expirations = useMemo(() => ccCardExpirations(model), [model]);
+  const [expiryChoice, setExpiryChoice] = useState<string | null>(null);
+  const expiry = expiryChoice && expirations.some(e => e.expiration === expiryChoice) ? expiryChoice : expirations[0]?.expiration ?? null;
+  const rec = useMemo(() => ccGoalRecommendation(model, grid, goal, shares, expiry), [model, grid, goal, shares, expiry]);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [showBlocked, setShowBlocked] = useState(false);
   const pickKey = pickOverride ?? start.pickKey;
@@ -155,6 +158,17 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
               className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${goal === g ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : `${th.border} ${th.textMuted}`}`}>{CC_GOALS[g].label}</button>
           ))}
         </div>
+        {expirations.length > 1 && (
+          <>
+            <p className={`mt-2 text-[11px] font-bold uppercase tracking-wide ${th.textFaint}`}>Which expiration?</p>
+            <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Expiration">
+              {expirations.map(e => (
+                <button key={e.expiration} type="button" data-testid={`cc-expiry-${e.expiration}`} aria-pressed={expiry === e.expiration} onClick={() => setExpiryChoice(e.expiration)}
+                  className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${expiry === e.expiration ? 'border-amber-400 bg-amber-400/15 text-amber-200' : `${th.border} ${th.textMuted}`}`}>{ccExpirationLabel(e.expiration)} · {e.dte}d</button>
+              ))}
+            </div>
+          </>
+        )}
         {rec ? (
           <div data-testid="cc-recommendation" className={`mt-2 rounded-lg border ${th.border} p-3`}>
             <p className={`text-[14px] font-bold ${th.text}`}>{rec.label}: sell the {strikeText(rec.row.strike)} call expiring {ccExpirationLabel(rec.row.expiration)} ({rec.row.dte} days)</p>

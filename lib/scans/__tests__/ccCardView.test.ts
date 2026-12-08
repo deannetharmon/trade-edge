@@ -92,3 +92,14 @@ describe('goal recommendation (METU)', () => {
     expect(r.total).toBeNull();
   });
 });
+
+import { ccCardExpirations } from '../ccCardView';
+describe('goal picks stay inside the selected expiration', () => {
+  const m = buildCcCardModel(grid);
+  it('expirations soonest first; picks restricted to one', () => {
+    expect(ccCardExpirations(m)).toEqual([{ expiration: '2026-12-18', dte: 11 }, { expiration: '2026-12-24', dte: 17 }]);
+    const d24 = ccGoalRecommendation(m, grid, 'balanced', 100, '2026-12-24')!;
+    expect([d24.row.expiration, d24.row.strike]).toEqual(['2026-12-24', 25]);
+    expect(ccGoalRecommendation(m, grid, 'upside', 100, '2026-12-18')!.row.strike).toBe(28);
+  });
+});
