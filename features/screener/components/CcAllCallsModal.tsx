@@ -74,7 +74,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
   const [expanded, setExpanded] = useState<number | null>(null);
   const [order, setOrder] = useState<CcOrderInput | null>(null);
   const [showUnder, setShowUnder] = useState(false);
-  const [hideBelowCost, setHideBelowCost] = useState(true); // new view only: hide strikes below your cost (Dean 2026-12-01)
+  const [hideBelowCost, setHideBelowCost] = useState(false); // CC-VISIBILITY-0001: never hide a call by default; the toggle stays for anyone who wants it
   const [recovery, setRecovery] = useState(false); // Recovery mode: opt-in, this ticker, forgotten on close
   const [sort, setSort] = useState<{ key: CcAllSortKey; dir: 'asc' | 'desc' }>({ key: 'strike', dir: 'asc' });
 

@@ -106,7 +106,12 @@ function DisqualifiedCard({
   const failedChecks = checkEntries.filter(([, c]) => c.status === 'fail' || c.status === 'warn');
   // The row already shows its headline (the CC brief, else the first reason). The panel adds only what the row does not say.
   const [verdictOn] = useCcVerdictFlag();
-  const shownBrief = result.ccBrief && verdictOn && result.strategy === 'CC' ? ccBriefPlain(result.ccBrief) : result.ccBrief;
+  const plainBrief = result.ccBrief && verdictOn && result.strategy === 'CC' ? ccBriefPlain(result.ccBrief) : result.ccBrief;
+  // CC-VISIBILITY-0001: with the card below, "No pick" reads as a contradiction. Say what happened and where the calls are.
+  const cardBelow = result.strategy === 'CC' && !!result.ccGrid && !!renderCcCard;
+  const shownBrief = cardBelow && plainBrief && plainBrief.startsWith('No pick')
+    ? 'Your scan rules auto-picked no call (the price gap is wide). Every call is listed below, with a recommendation for your goal.'
+    : plainBrief;
   const headline = shownBrief ?? primaryReason;
   const extraReasons = result.ccBrief ? [] : additional;
   const extraChecks = failedChecks.filter(([, check]) => check.reason !== headline && !result.failReasons.includes(check.reason));
