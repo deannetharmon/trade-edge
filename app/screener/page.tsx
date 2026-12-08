@@ -6700,7 +6700,7 @@ const strategyScores = useMemo(() => {
     if (order === null) return;
     ccRsiGuard.request(() => onTradeCc(result, order));
   };
-  const ccRsiAdvice = (() => { const b = ccRsiBand({ rsi: rsi14, floor: ccRsiCutoff }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })();
+  const ccRsiAdvice = (() => { const b = ccRsiBand({ rsi: rsi14, floor: ccRsiCutoff }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : `Timing: ${b.reason}`; })();
   const ccCardTheme = th === THEMES.light ? 'light' : th === THEMES.medium ? 'medium' : 'dark';
   const rowAction = c?.strategy === 'CC' ? ccTradeRow : tradeAction('row');
 
@@ -13533,7 +13533,7 @@ export default function Home() {
                       textFaintClassName={th.textFaint}
                       textMutedClassName={th.textMuted}
                       renderRowAction={r => renderCcEarningsRescreen(r, th)}
-                      renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
+                      renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : `Timing: ${b.reason}`; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
                       renderRowMeta={r => r.strategy === 'CC' ? <RsiCallsChips symbol={r.symbol} rsi={trendRsiForDisplay(r.trendResult?.metrics)} price={r.price} costBasis={r.ccRegrade?.capacity.costBasis ?? null} /> : null}
                     />
                   )}
@@ -13821,7 +13821,7 @@ export default function Home() {
                     textFaintClassName={th.textFaint}
                     textMutedClassName={th.textMuted}
                     renderRowAction={r => renderCcEarningsRescreen(r, th)}
-                      renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : null; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
+                      renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : `Timing: ${b.reason}`; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
                       renderRowMeta={r => r.strategy === 'CC' ? <RsiCallsChips symbol={r.symbol} rsi={trendRsiForDisplay(r.trendResult?.metrics)} price={r.price} costBasis={r.ccRegrade?.capacity.costBasis ?? null} /> : null}
                   />
                   {activeSession && activeSession.mode === 'rank' && (

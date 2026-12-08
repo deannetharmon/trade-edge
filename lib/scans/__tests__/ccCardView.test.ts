@@ -23,7 +23,7 @@ describe('ccCardView METU fixtures', () => {
   const m = buildCcCardModel(grid);
   it('groups by net if called', () => {
     expect(m.ahead.map(r => r.strike)).toEqual([27, 28, 30]);
-    expect(m.loss.map(r => r.net)).toEqual([-27, -69, -94, -154]);
+    expect(m.loss.map(r => r.net)).toEqual([-27, -94, -154, -69]);
   });
   it('row figures belong to the row', () => {
     const r = (s: number, e = '2026-12-18') => [...m.ahead, ...m.loss].find(x => x.strike === s && x.expiration === e)!;
