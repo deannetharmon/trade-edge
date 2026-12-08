@@ -9,7 +9,7 @@ import type { CcBlockedCall, CcBlockedReason } from './ccBlocked';
 import { ccBucket, netIfCalledDollars } from './ccPickRule';
 import { ccPriceGapPct, ccExpirationLabel } from './ccGuidance';
 import { premiumOverTime, type CcPremiumOverTime } from './ccPremiumOverTime';
-import { CC_GOALS, pickDefaultAnchor, type CcGoal } from './ccGridView';
+import { CC_GOALS, cellInGoal, pickDefaultAnchor, type CcGoal } from './ccGridView';
 
 export type CcGapGrade = 'Good' | 'OK' | 'Poor';
 export const ccGapGrade = (gapPct: number | null): CcGapGrade | null => (gapPct === null ? null : gapPct <= 5 ? 'Good' : gapPct <= 10 ? 'OK' : 'Poor');
@@ -173,6 +173,8 @@ export interface CcGoalRecommendation {
   /** Income plus stock gain or loss if called. Null without a cost basis. */
   total: number | null;
   sentence: string;
+  /** Why this call was picked for the goal, in plain words. */
+  why: string;
 }
 
 const goalWords: Record<CcGoal, string> = {
@@ -191,7 +193,14 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcG
   const stock = grid.basis === null ? null : Math.round((row.strike - grid.basis) * shares * 100) / 100;
   const total = row.net;
   const chance = row.oneIn !== null ? ` Roughly 1 in ${row.oneIn} chance it is called.` : '';
-  return { goal, label: CC_GOALS[goal].label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}${chance}` };
+  const g = CC_GOALS[goal];
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  const inRange = rows.filter(r => cellInGoal(r.cell, goal)).length;
+  const mine = Math.round(cell!.delta * 100);
+  const why = inRange > 0
+    ? `Why this one: ${g.label} looks for calls with a ${pct(g.min)}-${pct(g.max)} chance of being called. This one is ${mine}%, the closest to the middle of that range${inRange > 1 ? ` of ${inRange} calls in range` : ''}.`
+    : `Why this one: no call has a ${pct(g.min)}-${pct(g.max)} chance of being called for ${g.label}, so this is the closest (${mine}%).`;
+  return { goal, label: g.label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}${chance}`, why };
 }
 
 /** Expirations that have at least one sellable call, soonest first, with days. The first is the default for the goal picks. */
