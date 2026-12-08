@@ -1,6 +1,6 @@
 // lib/scans/ccGridView.ts
 // CC-WHEEL-0001 S4 (grid v2) -- what the strike grid shows. Pure.
-// Goals reuse the existing delta presets (ccRegistry): Upside .10-.20, Balanced .20-.35, Income .30-.40.
+// Goals reuse the existing delta presets (ccRegistry): Upside .10-.20, Balanced .20-.35, Income .40-.50.
 // The grid is a small window: the first few expirations and a handful of strikes around the selected trade.
 
 import type { CcGrid, CcGridCell } from './ccGridTypes';
@@ -10,7 +10,7 @@ export type CcGoal = 'upside' | 'balanced' | 'income';
 export const CC_GOALS: Record<CcGoal, { label: string; min: number; max: number; pop: string }> = {
   upside: { label: 'Keep more upside', min: 0.10, max: 0.20, pop: 'POP 80–90%' },
   balanced: { label: 'Balanced', min: 0.20, max: 0.35, pop: 'POP 65–80%' },
-  income: { label: 'More income', min: 0.30, max: 0.40, pop: 'POP 60–70%' },
+  income: { label: 'More income', min: 0.40, max: 0.50, pop: 'POP 50–60%' },
 };
 
 export const DEFAULT_CC_GOAL: CcGoal = 'balanced';
