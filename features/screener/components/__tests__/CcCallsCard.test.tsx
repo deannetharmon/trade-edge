@@ -26,12 +26,19 @@ const th = { border: 'b', text: 't', textMuted: 'm', textFaint: 'f' };
 const blocked = { calls: [{ expiration: '2026-12-18', dte: 11, strike: 29, bid: 0, ask: 0.05, openInterest: 0, reason: 'no-market' as const }], total: 21 };
 
 describe('CcCallsCard (METU)', () => {
-  it('answers first: Start here has the calls, what they pay, and the net if called', () => {
+  it('answers first: holding, a goal picker and one recommended call with income, shares and total', async () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
     const s = screen.getByTestId('cc-start-here');
     expect(s).toHaveTextContent('You own 100 METU at $26.94, now $23.45, down $349.');
-    expect(s).toHaveTextContent('$27 call: pays $45 (expires Dec 18, 11 days); if called you net $51 profit; roughly 1 in 4 chance it is called.');
-    expect(s).toHaveTextContent('loses money if called: $26 call: pays $67');
+    const rec = screen.getByTestId('cc-recommendation');
+    expect(rec).toHaveTextContent('Balanced: sell the $26 call expiring Dec 18 (11 days)');
+    expect(rec).toHaveTextContent('$67');
+    expect(rec).toHaveTextContent('-$94');
+    expect(rec).toHaveTextContent('-$27 loss');
+    await userEvent.click(screen.getByTestId('cc-goal-upside'));
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('Keep more upside: sell the $28 call expiring Dec 18 (11 days)');
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('+$136 profit');
+    expect(within(screen.getAllByTestId('cc-card-row').find(r => r.textContent!.includes('$28 call'))!).getByTestId('cc-card-recommended')).toBeInTheDocument();
   });
   it('groups every call; the pick is tagged; figures stay with their strike', () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);

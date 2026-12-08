@@ -9,7 +9,8 @@
 import { useMemo, useState } from 'react';
 import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
 import type { CcBlockedCall } from '@/lib/scans/ccBlocked';
-import { buildCcCardModel, buildCcStartHere, ccExpiryResults, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
+import { buildCcCardModel, buildCcStartHere, ccExpiryResults, ccGoalRecommendation, ccSellAgain, type CcCardRow } from '@/lib/scans/ccCardView';
+import { CC_GOALS, DEFAULT_CC_GOAL, type CcGoal } from '@/lib/scans/ccGridView';
 import { ccExpirationLabel } from '@/lib/scans/ccGuidance';
 import TradeMapView from '@/features/trade-map/TradeMapView';
 import type { Theme as MapTheme } from '@/lib/theme';
@@ -35,6 +36,8 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
 }) {
   const model = useMemo(() => buildCcCardModel(grid, blocked), [grid, blocked]);
   const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.stockPrice, pick]);
+  const [goal, setGoal] = useState<CcGoal>(DEFAULT_CC_GOAL);
+  const rec = useMemo(() => ccGoalRecommendation(model, grid, goal, shares), [model, grid, goal, shares]);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [showBlocked, setShowBlocked] = useState(false);
   const pickKey = pickOverride ?? start.pickKey;
@@ -96,6 +99,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
         <div className={`${COLS} text-[12px]`}>
           <div className={th.text}>
             <span className="font-bold">{strikeText(r.strike)} call</span>
+            {rec && rec.row.key === r.key && <span data-testid="cc-card-recommended" className="ml-1.5 rounded border border-emerald-500 px-1 text-[10px] font-bold text-emerald-300">Recommended</span>}
             {pickKey === r.key && <span data-testid="cc-card-pick" className="ml-1.5 rounded border border-cyan-500 px-1 text-[10px] font-bold text-cyan-300">Screener pick</span>}
             <div className={th.textFaint}>expires {ccExpirationLabel(r.expiration)}, {r.dte} days</div>
           </div>
@@ -143,8 +147,32 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
       <div data-testid="cc-start-here" className={`rounded-lg border ${th.border} p-3`}>
         <p className="text-[11px] font-bold uppercase tracking-wide text-cyan-300">Start here</p>
         <p className={`mt-1 text-[13px] ${th.text}`}>{start.holding}</p>
-        <ul className={`mt-1 space-y-1 text-[13px] ${th.textMuted}`}>{start.lines.map(l => <li key={l}>{l}</li>)}</ul>
         {rsiLine && <p data-testid="cc-start-rsi" className={`mt-1 text-[12px] ${th.textFaint}`}>{rsiLine}</p>}
+        <p className={`mt-2 text-[11px] font-bold uppercase tracking-wide ${th.textFaint}`}>What do you want from this call?</p>
+        <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Goal">
+          {(Object.keys(CC_GOALS) as CcGoal[]).map(g => (
+            <button key={g} type="button" data-testid={`cc-goal-${g}`} aria-pressed={goal === g} onClick={() => setGoal(g)}
+              className={`rounded-lg border px-3 py-1.5 text-[12px] font-bold ${goal === g ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : `${th.border} ${th.textMuted}`}`}>{CC_GOALS[g].label}</button>
+          ))}
+        </div>
+        {rec ? (
+          <div data-testid="cc-recommendation" className={`mt-2 rounded-lg border ${th.border} p-3`}>
+            <p className={`text-[14px] font-bold ${th.text}`}>{rec.label}: sell the {strikeText(rec.row.strike)} call expiring {ccExpirationLabel(rec.row.expiration)} ({rec.row.dte} days)</p>
+            <div className="mt-2 grid grid-cols-3 gap-3 text-[12px]">
+              <div><div className={th.textFaint}>Income now (for {rec.row.dte} days)</div><div className="text-[16px] font-bold text-emerald-400">{money(rec.income)}</div></div>
+              <div><div className={th.textFaint}>Your shares if called, at {strikeText(rec.row.strike)}</div>
+                <div className={`text-[16px] font-bold ${rec.stock === null ? th.textFaint : rec.stock >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{rec.stock === null ? '—' : signed(rec.stock)}</div></div>
+              <div><div className={th.textFaint}>Total if called on {ccExpirationLabel(rec.row.expiration)}</div>
+                <div className={`text-[16px] font-bold ${rec.total === null ? th.textFaint : rec.total >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{rec.total === null ? '—' : `${signed(rec.total)} ${rec.total >= 0 ? 'profit' : 'loss'}`}</div></div>
+            </div>
+            <p className={`mt-2 text-[12px] ${th.textMuted}`}>{rec.sentence} {rec.row.headsUp}</p>
+            <div className="mt-2 flex gap-2">
+              {onSell && <button type="button" data-testid="cc-rec-sell" onClick={e => { e.stopPropagation(); onSell(rec.row.cell); }} className="rounded-lg border border-cyan-500 px-3 py-1.5 text-[12px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell this call</button>}
+              <button type="button" data-testid="cc-rec-details" onClick={e => { e.stopPropagation(); setOpenKey(rec.row.key); }} className={`rounded-lg border ${th.border} px-3 py-1.5 text-[12px] font-bold ${th.textMuted}`}>Details</button>
+            </div>
+          </div>
+        ) : <p className={`mt-2 text-[12px] ${th.textFaint}`}>No call in this window can be sold.</p>}
+        <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry.</p>
       </div>
       <div className="overflow-x-auto"><div className="min-w-[760px]">
         {group('Calls that come out even or ahead if called away', model.ahead, 'cc-group-ahead')}
