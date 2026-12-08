@@ -182,8 +182,8 @@ const goalWords: Record<CcGoal, string> = {
 };
 
 /** One recommended call for the goal, from every sellable call. A wide price gap does not rule a call out; it is flagged on the row. */
-export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcGoal, shares: number): CcGoalRecommendation | null {
-  const rows = [...model.ahead, ...model.loss, ...model.unknownCost];
+export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcGoal, shares: number, expiration?: string | null): CcGoalRecommendation | null {
+  const rows = [...model.ahead, ...model.loss, ...model.unknownCost].filter(r => !expiration || r.expiration === expiration);
   if (rows.length === 0) return null;
   const cell = pickDefaultAnchor(rows.map(r => r.cell), goal);
   const row = cell ? rows.find(r => r.cell === cell) ?? null : null;
@@ -192,4 +192,11 @@ export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcG
   const total = row.net;
   const chance = row.oneIn !== null ? ` Roughly 1 in ${row.oneIn} chance it is called.` : '';
   return { goal, label: CC_GOALS[goal].label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}${chance}` };
+}
+
+/** Expirations that have at least one sellable call, soonest first, with days. The first is the default for the goal picks. */
+export function ccCardExpirations(model: CcCardModel): Array<{ expiration: string; dte: number }> {
+  const seen = new Map<string, number>();
+  for (const r of [...model.ahead, ...model.loss, ...model.unknownCost]) if (!seen.has(r.expiration)) seen.set(r.expiration, r.dte);
+  return Array.from(seen, ([expiration, dte]) => ({ expiration, dte })).sort((a, b) => a.dte - b.dte);
 }

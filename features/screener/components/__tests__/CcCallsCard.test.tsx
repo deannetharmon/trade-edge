@@ -40,6 +40,13 @@ describe('CcCallsCard (METU)', () => {
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('+$136 profit');
     expect(within(screen.getAllByTestId('cc-card-row').find(r => r.textContent!.includes('$28 call'))!).getByTestId('cc-card-recommended')).toBeInTheDocument();
   });
+  it('expiration tabs: the recommendation stays inside the selected expiration', async () => {
+    const g = { ...grid, expirations: [{ expiration: '2026-12-18', dte: 11 }, { expiration: '2026-12-24', dte: 17 }], cells: [...grid.cells, mk(17, '2026-12-24', 25, 1.1, 1.4, 0.43)] };
+    render(<CcCallsCard grid={g} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('Dec 18');
+    await userEvent.click(screen.getByTestId('cc-expiry-2026-12-24'));
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('$25 call expiring Dec 24 (17 days)');
+  });
   it('groups every call; the pick is tagged; figures stay with their strike', () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
     const ahead = within(screen.getByTestId('cc-group-ahead')).getAllByTestId('cc-card-row');
