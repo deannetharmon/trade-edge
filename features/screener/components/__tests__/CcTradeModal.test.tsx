@@ -281,4 +281,16 @@ describe('CC-SLICE3 order dialog lines (New grades flag)', () => {
     expect(screen.queryByTestId('cc-lot-loss')).toBeNull();
     expect(screen.queryByRole('button', { name: /ACKNOWLEDGE/ })).toBeNull();
   });
+  it('starts at the mid on a wide call and Sell at bid says what it costs (Bid-Mid cost)', async () => {
+    const wideOrder: CcOrderInput = { ...order, strike: 16, midPerShare: 0.42, bidPerShare: 0.3, askPerShare: 0.55, wide: true, initialQuantity: 1 };
+    await open(makeDeps({ fetchQuote: async () => ({ bid: 0.3, ask: 0.55, ageSeconds: 2 }) }), wideOrder);
+    expect(screen.getByTestId('cc-entry-limit').textContent).toBe('$0.42');
+    expect(screen.getByTestId('cc-wide-note').textContent).toContain('Sell at bid fills now');
+    // (0.42 - 0.30) x 100 x 1 contract = $12, the same figure the card shows for this call.
+    expect(screen.getByTestId('cc-sell-at-bid').textContent).toContain('($12 less)');
+    await userEvent.click(screen.getByTestId('cc-sell-at-bid'));
+    expect(screen.getByTestId('cc-entry-limit').textContent).toBe('$0.30');
+    await userEvent.click(screen.getByTestId('cc-use-mid'));
+    expect(screen.getByTestId('cc-entry-limit').textContent).toBe('$0.42');
+  });
 });

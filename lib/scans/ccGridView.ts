@@ -80,7 +80,12 @@ export function pickDefaultAnchor(cells: CcGridCell[], goal: CcGoal): CcGridCell
   if (cells.length === 0) return null;
   const g = CC_GOALS[goal];
   const center = (g.min + g.max) / 2;
-  const pool = cells.some(c => cellInGoal(c, goal)) ? cells.filter(c => cellInGoal(c, goal)) : cells;
+  const inRange = cells.filter(c => cellInGoal(c, goal));
+  const base = inRange.length > 0 ? inRange : cells;
+  // Prefer calls that are not thinly traded (open interest at or above the minimum). When every call in the range is thin,
+  // pick among them as before; the card says so. Price gap never chooses (Dean 2026-12-08).
+  const liquid = base.filter(c => !c.thinOi);
+  const pool = liquid.length > 0 ? liquid : base;
   const better = (a: CcGridCell, b: CcGridCell) => {
     if (a.wide !== b.wide) return !a.wide;
     const da = Math.abs(a.delta - center);

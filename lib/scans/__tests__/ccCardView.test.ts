@@ -35,12 +35,16 @@ describe('ccCardView METU fixtures', () => {
     expect([r(24).collect, r(24).net]).toEqual([140, -154]);
     expect([r(25, '2026-12-24').collect, r(25, '2026-12-24').net]).toEqual([125, -69]);
   });
-  it('chance is the delta, grade by gap', () => {
+  it('chance is the delta; Bid-Mid cost is the premium minus the bid, in dollars', () => {
     const r27 = m.ahead.find(x => x.strike === 27)!;
     expect(r27.chance).toBe(0.23);
     expect(r27.oneIn).toBe(4);
-    expect(r27.grade).toBe('Poor');
-    expect(m.loss.find(x => x.strike === 26)!.grade).toBe('OK');
+    // bid 0.40, mid 0.45: 5 cents a share x 100.
+    expect(r27.bidMidCost).toBe(5);
+    expect(r27.headsUp).toContain('gives up about $5');
+    expect(r27.headsUp).not.toMatch(/Poor|Good|OK/);
+    // bid 0.65, mid 0.67: 2 cents a share.
+    expect(m.loss.find(x => x.strike === 26)!.bidMidCost).toBe(2);
   });
   it('start here sentence', () => {
     const s = buildCcStartHere(m, { symbol: 'METU', shares: 100, basis: 26.94, price: 23.45, pick: { expiration: '2026-12-18', strike: 27 } });
@@ -123,5 +127,30 @@ describe('Recover my cost goal', () => {
   });
   it('returns null when nothing is even or ahead in the expiration', () => {
     expect(ccGoalRecommendation({ ...m, ahead: [] }, grid, 'recover', 100)).toBeNull();
+  });
+});
+
+describe('goal picks prefer well-traded calls', () => {
+  const thin = (c: CcGridCell): CcGridCell => ({ ...c, openInterest: 21, thinOi: true });
+  // Balanced range is 20-35% called. 27 (23%) and 26 (30%) are in range; 26 is nearer the middle (27.5%).
+  const g1: CcGrid = { ...grid, oiMin: 100, cells: grid.cells.map(c => (c.strike === 26 && c.dte === 11 ? thin(c) : c)) };
+  it('skips a thin call in range when a well-traded one is in range', () => {
+    const rec = ccGoalRecommendation(buildCcCardModel(g1), g1, 'balanced', 100)!;
+    expect(rec.row.strike).toBe(27);
+    expect(rec.why).toContain('Skipped 1 thinly traded call.');
+  });
+  it('picks a thin call, and says so, when every call in range is thin', () => {
+    const g2: CcGrid = { ...grid, oiMin: 100, cells: grid.cells.map(c => (c.dte === 11 && (c.strike === 26 || c.strike === 27) ? thin(c) : c)) };
+    const rec = ccGoalRecommendation(buildCcCardModel(g2), g2, 'balanced', 100)!;
+    expect(rec.row.strike).toBe(26);
+    expect(rec.why).toContain('Every call in this range is thinly traded.');
+    expect(rec.row.oiNote).toBe('Open interest is 21, under your 100 minimum: few traders hold this call, so fills can be harder.');
+  });
+  it('Recover my cost skips thin calls too', () => {
+    // Ahead calls on Dec 18: 27 ($45), 28 ($30), 30 ($17). Make the best payer (27) thin.
+    const g3: CcGrid = { ...grid, oiMin: 100, cells: grid.cells.map(c => (c.strike === 27 && c.dte === 11 ? thin(c) : c)) };
+    const rec = ccGoalRecommendation(buildCcCardModel(g3), g3, 'recover', 100, '2026-12-18')!;
+    expect(rec.row.strike).toBe(28);
+    expect(rec.why).toContain('Skipped 1 thinly traded call.');
   });
 });
