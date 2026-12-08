@@ -9,6 +9,7 @@ import type { CcBlockedCall, CcBlockedReason } from './ccBlocked';
 import { ccBucket, netIfCalledDollars } from './ccPickRule';
 import { ccPriceGapPct, ccExpirationLabel } from './ccGuidance';
 import { premiumOverTime, type CcPremiumOverTime } from './ccPremiumOverTime';
+import { CC_GOALS, pickDefaultAnchor, type CcGoal } from './ccGridView';
 
 export type CcGapGrade = 'Good' | 'OK' | 'Poor';
 export const ccGapGrade = (gapPct: number | null): CcGapGrade | null => (gapPct === null ? null : gapPct <= 5 ? 'Good' : gapPct <= 10 ? 'OK' : 'Poor');
@@ -158,4 +159,37 @@ export function ccSellAgain(i: { today: string; cost: number | null; price: numb
     ? `Each sale pays ${money(o.premiumPerSale)} every ${i.dte} days (about ${money(o.perDay)} a day).`
     : `About ${o.salesToRecover} sales (${Math.round(o.salesToRecover * i.dte)} days) to bring your cost down to today's price, at ${money(o.premiumPerSale)} per sale every ${i.dte} days.`;
   return { summary: o, rows, sentence };
+}
+
+// ── Goal recommendation (Dean 12/7: "tell me what I should do") ─────────────────────────────────
+export interface CcGoalRecommendation {
+  goal: CcGoal;
+  label: string;
+  row: CcCardRow;
+  /** What the call pays now, dollars (income). */
+  income: number;
+  /** Stock gain or loss if called: (strike - cost) x shares. Null without a cost basis. */
+  stock: number | null;
+  /** Income plus stock gain or loss if called. Null without a cost basis. */
+  total: number | null;
+  sentence: string;
+}
+
+const goalWords: Record<CcGoal, string> = {
+  upside: 'Keeps more of the stock\'s upside: it is less likely to be called.',
+  balanced: 'A middle path between income and keeping your shares.',
+  income: 'Pays more now, and is more likely to be called.',
+};
+
+/** One recommended call for the goal, from every sellable call. A wide price gap does not rule a call out; it is flagged on the row. */
+export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcGoal, shares: number): CcGoalRecommendation | null {
+  const rows = [...model.ahead, ...model.loss, ...model.unknownCost];
+  if (rows.length === 0) return null;
+  const cell = pickDefaultAnchor(rows.map(r => r.cell), goal);
+  const row = cell ? rows.find(r => r.cell === cell) ?? null : null;
+  if (!row) return null;
+  const stock = grid.basis === null ? null : Math.round((row.strike - grid.basis) * shares * 100) / 100;
+  const total = row.net;
+  const chance = row.oneIn !== null ? ` Roughly 1 in ${row.oneIn} chance it is called.` : '';
+  return { goal, label: CC_GOALS[goal].label, row, income: row.collect, stock, total, sentence: `${goalWords[goal]}${chance}` };
 }

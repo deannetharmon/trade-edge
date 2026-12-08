@@ -72,3 +72,23 @@ describe('ccCardView METU fixtures', () => {
     expect(ccSellAgain({ today: '2026-12-07', cost: null, price: 23.45, mid: 0.45, dte: 11 })).toBeNull();
   });
 });
+
+import { ccGoalRecommendation } from '../ccCardView';
+describe('goal recommendation (METU)', () => {
+  const m = buildCcCardModel(grid);
+  it('one call per goal, with income, stock and total', () => {
+    const up = ccGoalRecommendation(m, grid, 'upside', 100)!;
+    expect(up.row.strike).toBe(28);
+    expect([up.income, up.stock, up.total]).toEqual([30, 106, 136]);
+    const bal = ccGoalRecommendation(m, grid, 'balanced', 100)!;
+    expect(bal.row.strike).toBe(26);
+    expect([bal.income, bal.stock, bal.total]).toEqual([67, -94, -27]);
+  });
+  it('fails closed with no calls and no cost', () => {
+    expect(ccGoalRecommendation(buildCcCardModel({ ...grid, cells: [] }), { ...grid, cells: [] }, 'balanced', 100)).toBeNull();
+    const g2 = { ...grid, basis: null };
+    const r = ccGoalRecommendation(buildCcCardModel(g2), g2, 'balanced', 100)!;
+    expect(r.stock).toBeNull();
+    expect(r.total).toBeNull();
+  });
+});
