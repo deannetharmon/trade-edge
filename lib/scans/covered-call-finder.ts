@@ -416,7 +416,7 @@ export function buildCcGrid(
   const cells: CcGridCell[] = [];
   const expirations: Array<{ expiration: string; dte: number }> = [];
   // Fail closed like the scan: with no known stock price or cost basis there is no floor, so there is no grid.
-  if (floorInfo.floor === null) return { basis, floor: null, stockPrice: price, contracts, expirations, cells, left };
+  if (floorInfo.floor === null) return { basis, floor: null, stockPrice: price, contracts, oiMin: params.rules.OI_MIN, expirations, cells, left };
 
   for (const expDate of chain.expirations) {
     const dte = daysUntil(expDate);
@@ -453,7 +453,7 @@ export function buildCcGrid(
     if (any) expirations.push({ expiration: expDate, dte });
   }
   cells.sort((a, b) => a.dte - b.dte || a.strike - b.strike);
-  return { basis, floor: floorInfo.floor, stockPrice: price, contracts, expirations, cells, left };
+  return { basis, floor: floorInfo.floor, stockPrice: price, contracts, oiMin: params.rules.OI_MIN, expirations, cells, left };
 }
 
 // ── CC-WHEEL-0001: why did nothing qualify? ─────────────────────────────

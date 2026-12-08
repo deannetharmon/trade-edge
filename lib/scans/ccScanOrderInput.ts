@@ -30,6 +30,7 @@ export function ccOrderInputFromScanResult(result: ScreenResult): CcOrderInput |
     stockPrice: typeof result.price === 'number' && result.price > 0 ? result.price : null,
     ...ccQuoteForOrder(result, c.shortOccSymbol),
     typedBasis: (c.ccBasisSource === 'typed' || c.ccBasisSource === 'adjusted') && typeof c.ccCostBasis === 'number' && c.ccCostBasis > 0 ? c.ccCostBasis : null,
+    basisSource: c.ccBasisSource === 'typed' || c.ccBasisSource === 'adjusted' ? c.ccBasisSource : null,
   };
 }
 
@@ -65,6 +66,7 @@ export function ccOrderInputFromCell(result: ScreenResult, cell: import('./ccGri
     initialQuantity: Math.max(1, grid.contracts),
     stockPrice: typeof result.price === 'number' && result.price > 0 ? result.price : null,
     typedBasis: typed,
+    basisSource: typed === null ? null : (basisInfo && (basisInfo.source === 'typed' || basisInfo.source === 'adjusted') ? basisInfo.source : c && (c.ccBasisSource === 'typed' || c.ccBasisSource === 'adjusted') ? c.ccBasisSource : null),
     bidPerShare: cell.bid,
     askPerShare: cell.ask,
     wide: cell.wide,

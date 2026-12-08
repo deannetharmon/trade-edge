@@ -122,7 +122,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
           </div>
           <div className="flex flex-wrap items-center gap-1.5" title={r.headsUp}>
             {r.grade && <span data-testid="cc-card-gap" className={`rounded border border-current px-1.5 text-[11px] font-semibold ${gradeTone}`}>{r.grade}{r.gapPct !== null ? ` ${Math.round(r.gapPct)}%` : ''}</span>}
-            {r.cell.thinOi && <span data-testid="cc-card-thin" className={`rounded border ${th.border} px-1.5 text-[11px] ${th.textMuted}`}>Thin</span>}
+            {r.cell.thinOi && <span data-testid="cc-card-thin" className={`rounded border ${th.border} px-1.5 text-[11px] ${th.textMuted}`} title={`Open interest ${r.cell.openInterest}${typeof grid.oiMin === 'number' ? `, under your ${grid.oiMin} minimum` : ''}`}>OI {r.cell.openInterest}</span>}
           </div>
           <div className="flex gap-1.5">
             {onSell && <button type="button" data-testid="cc-card-sell" onClick={e => { e.stopPropagation(); onSell(r.cell); }} className="rounded-lg border border-cyan-500 px-2.5 py-1 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell</button>}

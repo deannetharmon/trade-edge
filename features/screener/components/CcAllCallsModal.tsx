@@ -174,6 +174,7 @@ export function CcAllCallsModal({ result, th, deps, onClose }: { result: ScreenR
       midPerShare: r.mid, isIndex, stockPrice: price,
       bidPerShare: r.bid, askPerShare: r.ask, wide: false,
       typedBasis: (basisInfo?.source === 'typed' || basisInfo?.source === 'adjusted') && base !== null && base > 0 ? base : null,
+      basisSource: basisInfo?.source === 'typed' || basisInfo?.source === 'adjusted' ? basisInfo.source : null,
     });
   };
 
