@@ -47,6 +47,12 @@ describe('CcCallsCard (METU)', () => {
     await userEvent.click(screen.getByTestId('cc-expiry-2026-12-24'));
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('$25 call expiring Dec 24 (17 days)');
   });
+  it('Recover my cost goal recommends a call that is never a loss if called', async () => {
+    render(<CcCallsCard grid={grid} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    await userEvent.click(screen.getByTestId('cc-goal-recover'));
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('Recover my cost');
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('profit');
+  });
   it('groups every call; the pick is tagged; figures stay with their strike', () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
     const ahead = within(screen.getByTestId('cc-group-ahead')).getAllByTestId('cc-card-row');
