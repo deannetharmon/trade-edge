@@ -103,3 +103,11 @@ describe('goal picks stay inside the selected expiration', () => {
     expect(ccGoalRecommendation(m, grid, 'upside', 100, '2026-12-18')!.row.strike).toBe(28);
   });
 });
+
+describe('why this pick', () => {
+  it('explains the goal range and the call chance', () => {
+    const m = buildCcCardModel(grid);
+    const r = ccGoalRecommendation(m, grid, 'balanced', 100, '2026-12-18')!;
+    expect(r.why).toMatch(/^Why this one: Balanced looks for calls with a 20%-35% chance of being called\. This one is \d+%/);
+  });
+});

@@ -180,6 +180,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, themeName, onSe
                 <div className={`text-[16px] font-bold ${rec.total === null ? th.textFaint : rec.total >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{rec.total === null ? '—' : `${signed(rec.total)} ${rec.total >= 0 ? 'profit' : 'loss'}`}</div></div>
             </div>
             <p className={`mt-2 text-[12px] ${th.textMuted}`}>{rec.sentence} {rec.row.headsUp}</p>
+            <p data-testid="cc-rec-why" className={`mt-1 text-[11px] ${th.textFaint}`}>{rec.why}</p>
             <div className="mt-2 flex gap-2">
               {onSell && <button type="button" data-testid="cc-rec-sell" onClick={e => { e.stopPropagation(); onSell(rec.row.cell); }} className="rounded-lg border border-cyan-500 px-3 py-1.5 text-[12px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell this call</button>}
               <button type="button" data-testid="cc-rec-details" onClick={e => { e.stopPropagation(); setOpenKey(rec.row.key); }} className={`rounded-lg border ${th.border} px-3 py-1.5 text-[12px] font-bold ${th.textMuted}`}>Details</button>
