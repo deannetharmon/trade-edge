@@ -55,13 +55,13 @@ export interface CcCardModel {
 
 const oneInOf = (d: number) => (d > 0 && d <= 1 ? Math.max(1, Math.round(1 / d)) : null);
 
-export function ccHeadsUp(r: { grade: CcGapGrade | null; gapPct: number | null; net: number | null; thinOi: boolean }): string {
+export function ccHeadsUp(r: { grade: CcGapGrade | null; gapPct: number | null; net: number | null; thinOi: boolean; openInterest?: number; oiMin?: number }): string {
   const bits: string[] = [];
   if (r.net !== null && r.net < 0) bits.push(`You lose $${Math.abs(Math.round(r.net))} if it is called.`);
   if (r.grade === 'Poor' && r.gapPct !== null) bits.push(`Wide price gap (${Math.round(r.gapPct)}%): start at the mid price.`);
   else if (r.grade === 'Good') bits.push('Tight price gap.');
   else if (r.grade === 'OK') bits.push('Price gap is fine.');
-  if (r.thinOi) bits.push('Few traders on this call.');
+  if (r.thinOi) bits.push(typeof r.openInterest === 'number' ? `Open interest is ${r.openInterest}${typeof r.oiMin === 'number' ? `, under your ${r.oiMin} minimum` : ''}: few traders hold this call, so fills can be harder.` : 'Few traders on this call.');
   return bits.join(' ') || 'No notes.';
 }
 
@@ -77,7 +77,7 @@ export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[
     const row: CcCardRow = {
       key: `${cell.expiration}|${cell.strike}`, expiration: cell.expiration, dte: cell.dte, strike: cell.strike,
       collect: cell.premiumTotal, net, chance: cell.delta, oneIn: oneInOf(cell.delta), gapPct, grade,
-      headsUp: ccHeadsUp({ grade, gapPct, net, thinOi: cell.thinOi }), cell,
+      headsUp: ccHeadsUp({ grade, gapPct, net, thinOi: cell.thinOi, openInterest: cell.openInterest, oiMin: grid.oiMin }), cell,
     };
     const bucket = ccBucket({ strike: cell.strike, bid: cell.bid, mid: cell.premiumPerShare, openInterest: cell.openInterest, costBasis: grid.basis });
     if (bucket === 'NO_LOSS') ahead.push(row);

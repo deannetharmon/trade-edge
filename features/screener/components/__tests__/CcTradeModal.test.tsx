@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { CcTradeModal, type CcOrderInput } from '../CcTradeModal';
 import type { CcOrderDeps } from '@/lib/scans/ccOrderDeps';
 import type { CoverageReports } from '@/lib/tradeLookup/loadLookup';
+import { netIfCalledDollars } from '@/lib/scans/ccPickRule';
 
 const th = {
   bg: 'bg-[#0a0a0a]', card: 'bg-[#171717]', border: 'border-[#2c2c2c]', sidebar: 'bg-[#101010]',
@@ -263,5 +264,21 @@ describe('CC-SLICE3 order dialog lines (New grades flag)', () => {
     expect(screen.queryByTestId('cc-price-walk')).toBeNull();
     expect(screen.getByTestId('cc-wide-note')).toBeTruthy();
     window.localStorage.removeItem('te-cc-verdict');
+  });
+  it('leads with the card cost ($26.94 after the put premium) and shows the raw $28.50 beside it (COST-PARITY-0001)', async () => {
+    const metu: CcOrderInput = { symbol: 'BITX', occSymbol: 'BITX  261218C00027000', strike: 27, expiration: '2026-12-18', dte: 10, delta: 0.23, midPerShare: 0.57, isIndex: false, typedBasis: 26.94, basisSource: 'adjusted' };
+    const r = reports({ basis: 28.5 });
+    (r.capacity as any).bySymbol.BITX = { ...(r.capacity as any).bySymbol.BITX, sharesOwned: 100, grossCoveredContracts: 1, availableCoveredContracts: 1 };
+    const readLots = vi.fn(async () => [{ shares: 100, price: 28.5, day: '2026-11-06' }]);
+    await open(makeDeps({ readCoverage: async () => r, readLots, fetchQuote: async () => ({ bid: 0.57, ask: 0.57, ageSeconds: 2 }) }), { ...metu, midPerShare: 0.57 });
+    const line = await screen.findByTestId('cc-vs-basis');
+    // (27 - 26.94) x 100 = +$6, plus the $57 premium = +$63; the same dollars the card shows (netIfCalledDollars).
+    expect(line.textContent).toContain('+$63');
+    // Parity: the dollars the card computes for the same call are the dollars on this screen.
+    expect(netIfCalledDollars(27, 0.57, 26.94, 100)).toBe(63);
+    expect(screen.getByText(/Versus your \$26\.94 cost basis \(after put premium\)/)).toBeInTheDocument();
+    expect(screen.getByTestId('cc-raw-lot').textContent).toBe('Your shares were assigned at $28.50. The put premium you kept lowers your cost to $26.94.');
+    expect(screen.queryByTestId('cc-lot-loss')).toBeNull();
+    expect(screen.queryByRole('button', { name: /ACKNOWLEDGE/ })).toBeNull();
   });
 });

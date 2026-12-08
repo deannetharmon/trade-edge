@@ -6679,7 +6679,7 @@ const strategyScores = useMemo(() => {
     const order: CcOrderInput | undefined = isScanPick ? undefined : {
       symbol: result.symbol, occSymbol: cell.occSymbol, strike: cell.strike, expiration: cell.expiration, dte: cell.dte,
       delta: cell.delta, midPerShare: parseFloat(cell.premiumPerShare.toFixed(2)), isIndex: result.underlyingType === 'index',
-      initialQuantity: base.initialQuantity, stockPrice: base.stockPrice, typedBasis: base.typedBasis,
+      initialQuantity: base.initialQuantity, stockPrice: base.stockPrice, typedBasis: base.typedBasis, basisSource: base.basisSource,
       bidPerShare: cell.bid, askPerShare: cell.ask, wide: cell.wide,
     };
     return (

@@ -38,6 +38,8 @@ export interface CcOrderInput {
   stockPrice?: number | null;
   /** CC-WHEEL-0001 S2b: the cost basis the trader typed for this symbol; wins over the broker's. */
   typedBasis?: number | null;
+  /** Where typedBasis came from: 'adjusted' means the assignment price lowered by the put premium you kept. */
+  basisSource?: 'typed' | 'adjusted' | 'broker' | null;
   /** The call's quote, and whether its bid/ask spread is wide. A wide call starts at the bid, not the mid. */
   bidPerShare?: number | null;
   askPerShare?: number | null;
@@ -159,6 +161,9 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
   // The typed basis wins; otherwise the larger of the broker average and the highest open lot (CC-LOTS-0001).
   const costBasis = viaLeap ? null : basisOverride ?? brokerBasisRaw;
   const belowBasis = costBasis !== null && order.strike < costBasis;
+  // The card's cost wins: when the screen the trader came from judged this call on a typed or after-premium cost, the
+  // same number leads here. The raw lot price is shown beside it, not instead of it (COST-PARITY-0001).
+  const useCardBasis = !viaLeap && order.typedBasis != null && costBasis !== null;
   const lotLoss = viaLeap || !lots ? null : computeCcLotLoss({ lots, strike: order.strike, premiumPerShare: entryLimit, contracts: quantity });
   const legBuild = buildCcOrderLeg(order.occSymbol, quantity, order.isIndex);
   const profitBuyback = entryLimit > 0 ? ccProfitBuyback(entryLimit, profitPct) : 0;
@@ -368,11 +373,11 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
             <div className="flex justify-between"><span className={th.textFaint}>Shares sold at ${order.strike}</span><span className={th.text}>{money0(proceeds)}</span></div>
           )}
           <div className="flex justify-between"><span className={th.textFaint}>Premium kept either way</span><span className="text-emerald-400">{money0(premium)}</span></div>
-          {viaLeap ? null : lotLoss !== null ? (
+          {viaLeap ? null : lotLoss !== null && !useCardBasis ? (
             <p data-testid="cc-lot-loss" className={lotLoss.gainWithPremium < 0 ? 'text-red-400' : 'text-emerald-400'}>{ccLotLossLine(lotLoss)}</p>
           ) : costBasis !== null ? (
             <div className="flex justify-between">
-              <span className={th.textFaint}>Versus your ${costBasis.toFixed(2)} cost basis</span>
+              <span className={th.textFaint}>Versus your ${costBasis.toFixed(2)} cost basis{order.basisSource === 'adjusted' ? ' (after put premium)' : order.basisSource === 'typed' ? ' (typed)' : ''}</span>
               <span data-testid="cc-vs-basis" className={belowBasis ? 'text-red-400' : 'text-emerald-400'}>
                 {moneySigned((order.strike - costBasis) * 100 * quantity)} ({moneySigned((order.strike - costBasis) * 100 * quantity + premium)} with premium)
               </span>
@@ -380,12 +385,17 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
           ) : (
             <p className={`text-[10px] ${th.textFaint}`}>Your cost basis is not available, so no gain or loss is shown.</p>
           )}
+          {useCardBasis && order.basisSource === 'adjusted' && lotLoss !== null && costBasis !== null && Math.abs(lotLoss.oldestLotPrice - costBasis) >= 0.005 && (
+            <p data-testid="cc-raw-lot" className={`text-[10px] ${th.textFaint}`}>
+              Your shares were assigned at ${lotLoss.oldestLotPrice.toFixed(2)}. The put premium you kept lowers your cost to ${costBasis.toFixed(2)}.
+            </p>
+          )}
         </div>
 
         {belowBasis && (
           <label className="flex items-start gap-2 text-xs text-amber-200 mb-4">
             <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-0.5" />
-            <span>{lotLoss !== null ? 'I understand this strike is below what I paid for at least one of my lots.' : 'I understand assignment would sell my shares below my cost basis.'}</span>
+            <span>{lotLoss !== null && !useCardBasis ? 'I understand this strike is below what I paid for at least one of my lots.' : 'I understand assignment would sell my shares below my cost basis.'}</span>
           </label>
         )}
 

@@ -96,4 +96,12 @@ describe('CcCallsCard (METU)', () => {
     expect(screen.getByTestId('cc-start-rsi')).toHaveTextContent('Timing: Wait.');
     expect(screen.getAllByTestId('cc-card-sell')).toHaveLength(3);
   });
+  it('tags a thin call with its own open interest, and nothing on a liquid one', () => {
+    const thin = { ...grid, oiMin: 500, cells: [{ ...grid.cells[0], openInterest: 212, thinOi: true }, grid.cells[1], grid.cells[2]] };
+    render(<CcCallsCard grid={thin} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    const tags = screen.getAllByTestId('cc-card-thin');
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).toHaveTextContent('OI 212');
+    expect(tags[0]).toHaveAttribute('title', 'Open interest 212, under your 500 minimum');
+  });
 });

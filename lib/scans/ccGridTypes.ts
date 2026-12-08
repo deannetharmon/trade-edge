@@ -32,6 +32,8 @@ export interface CcGrid {
   floor: number | null;
   stockPrice: number | null;
   contracts: number;
+  /** The open-interest minimum the scan used; a call under it is tagged with its own open interest. */
+  oiMin?: number;
   expirations: Array<{ expiration: string; dte: number }>;
   cells: CcGridCell[];
   /** Calls left out of the grid, with the reason, so nothing disappears without a count. */
