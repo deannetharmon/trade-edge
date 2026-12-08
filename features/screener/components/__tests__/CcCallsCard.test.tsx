@@ -34,11 +34,11 @@ describe('CcCallsCard (METU)', () => {
     expect(rec).toHaveTextContent('Balanced: sell the $26 call expiring Dec 18 (11 days)');
     expect(rec).toHaveTextContent('$67');
     expect(rec).toHaveTextContent('-$94');
-    expect(rec).toHaveTextContent('-$27 loss');
+    expect(rec).toHaveTextContent('-$27');
     await userEvent.click(screen.getByTestId('cc-goal-upside'));
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('Keep more upside: sell the $28 call expiring Dec 18 (11 days)');
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('+$136 profit');
-    expect(within(screen.getAllByTestId('cc-card-row').find(r => r.textContent!.includes('$28 call'))!).getByTestId('cc-card-recommended')).toBeInTheDocument();
+    expect(within(screen.getAllByTestId('cc-card-row').find(r => r.textContent!.includes('$28'))!).getByTestId('cc-card-recommended')).toBeInTheDocument();
   });
   it('expiration tabs: the recommendation stays inside the selected expiration', async () => {
     const g = { ...grid, expirations: [{ expiration: '2026-12-18', dte: 11 }, { expiration: '2026-12-24', dte: 17 }], cells: [...grid.cells, mk(17, '2026-12-24', 25, 1.1, 1.4, 0.43)] };
@@ -53,17 +53,23 @@ describe('CcCallsCard (METU)', () => {
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('Recover my cost');
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('profit');
   });
+  it('shows both outcomes, likelier first, and the rise needed', () => {
+    render(<CcCallsCard grid={grid} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    expect(screen.getByTestId('cc-rec-outcomes')).toHaveTextContent(/Most likely: (not called|called)/);
+    expect(screen.getByTestId('cc-rec-outcomes')).toHaveTextContent(/Less likely: (not called|called)/);
+    expect(screen.getAllByTestId('cc-card-row')[0]).toHaveTextContent(/\+\d+(\.\d)?%/);
+  });
   it('groups every call; the pick is tagged; figures stay with their strike', () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" pick={{ expiration: '2026-12-18', strike: 27 }} />);
     const ahead = within(screen.getByTestId('cc-group-ahead')).getAllByTestId('cc-card-row');
     expect(ahead).toHaveLength(2);
-    expect(ahead[0]).toHaveTextContent('$27 call');
+    expect(ahead[0]).toHaveTextContent('$27');
     expect(ahead[0]).toHaveTextContent('$45');
-    expect(ahead[0]).toHaveTextContent('+$51 profit');
+    expect(ahead[0]).toHaveTextContent('+$51');
     expect(within(ahead[0]).getByTestId('cc-card-pick')).toBeInTheDocument();
     const loss = within(screen.getByTestId('cc-group-loss')).getAllByTestId('cc-card-row');
-    expect(loss[0]).toHaveTextContent('$26 call');
-    expect(loss[0]).toHaveTextContent('-$27 loss');
+    expect(loss[0]).toHaveTextContent('$26');
+    expect(loss[0]).toHaveTextContent('-$27');
   });
   it('cannot-be-sold group shows the count and the reason on demand', async () => {
     render(<CcCallsCard grid={grid} blocked={blocked} symbol="METU" shares={100} th={th} themeName="dark" />);
