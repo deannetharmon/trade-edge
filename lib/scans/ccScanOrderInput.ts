@@ -39,3 +39,34 @@ function ccQuoteForOrder(result: ScreenResult, occSymbol: string | undefined): {
   if (!cell) return {};
   return { bidPerShare: cell.bid, askPerShare: cell.ask, wide: cell.wide };
 }
+
+/**
+ * CC-VISIBILITY-0001: the dialog input for ANY call on the card, with or without a scan candidate (a "disqualified" row has none).
+ * Quantity is the contracts the scan found free; the dialog still re-proves coverage from the broker before anything is sent.
+ */
+export function ccOrderInputFromCell(result: ScreenResult, cell: import('./ccGridTypes').CcGridCell): CcOrderInput | null {
+  const grid = result.ccGrid;
+  if (!grid || !cell.occSymbol || !(cell.strike > 0) || !cell.expiration) return null;
+  const mid = cell.premiumPerShare;
+  if (typeof mid !== 'number' || !Number.isFinite(mid) || mid <= 0) return null;
+  const c = result.bestCandidate;
+  const basisInfo = result.ccBasis;
+  const typed = basisInfo && (basisInfo.source === 'typed' || basisInfo.source === 'adjusted') && typeof basisInfo.basis === 'number' && basisInfo.basis > 0 ? basisInfo.basis
+    : c && (c.ccBasisSource === 'typed' || c.ccBasisSource === 'adjusted') && typeof c.ccCostBasis === 'number' && c.ccCostBasis > 0 ? c.ccCostBasis : null;
+  return {
+    symbol: result.symbol,
+    occSymbol: cell.occSymbol,
+    strike: cell.strike,
+    expiration: cell.expiration,
+    dte: cell.dte,
+    delta: Number.isFinite(cell.delta) ? Math.abs(cell.delta) : null,
+    midPerShare: parseFloat(mid.toFixed(2)),
+    isIndex: result.underlyingType === 'index',
+    initialQuantity: Math.max(1, grid.contracts),
+    stockPrice: typeof result.price === 'number' && result.price > 0 ? result.price : null,
+    typedBasis: typed,
+    bidPerShare: cell.bid,
+    askPerShare: cell.ask,
+    wide: cell.wide,
+  };
+}

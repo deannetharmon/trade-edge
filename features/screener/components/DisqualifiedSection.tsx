@@ -38,6 +38,8 @@ export interface DisqualifiedSectionProps {
   renderRowAction?: (result: ScreenResult) => ReactNode;
   /** Optional per-row info (e.g. RSI), rendered before the reason. */
   renderRowMeta?: (result: ScreenResult) => ReactNode;
+  /** CC-VISIBILITY-0001: the covered-call card for a CC row that has a grid; replaces the old outside-your-view block and popup button. */
+  renderCcCard?: (result: ScreenResult) => ReactNode;
 }
 
 function essentialStructure(result: ScreenResult): string {
@@ -83,11 +85,13 @@ function DisqualifiedCard({
   th,
   renderRowAction,
   renderRowMeta,
+  renderCcCard,
 }: {
   result: ScreenResult;
   th: { border: string; textFaint: string; textMuted: string };
   renderRowAction?: (result: ScreenResult) => ReactNode;
   renderRowMeta?: (result: ScreenResult) => ReactNode;
+  renderCcCard?: (result: ScreenResult) => ReactNode;
 }) {
   const panelId = useId();
   const candidateLabel = result.bestCandidate
@@ -141,7 +145,8 @@ function DisqualifiedCard({
       {result.strategy === 'CC' && result.ccCommitted && (
         <div className="px-3 pb-1"><CommittedCallsLine symbol={result.symbol} {...result.ccCommitted} className={th.textFaint} /></div>
       )}
-      {result.strategy === 'CC' && (result.ccFloorInfo || result.ccBasis) && <CcOutsideView result={result} textFaint={th.textFaint} />}
+      {result.strategy === 'CC' && result.ccGrid && renderCcCard ? <div className="px-3 pb-2">{renderCcCard(result)}</div>
+        : result.strategy === 'CC' && (result.ccFloorInfo || result.ccBasis) && <CcOutsideView result={result} textFaint={th.textFaint} />}
       {result.bestCandidate && (
         <CspFundamentalsRow
           candidate={result.bestCandidate}
@@ -176,6 +181,7 @@ export function DisqualifiedSection({
   groupByExpiration = false,
   renderRowAction,
   renderRowMeta,
+  renderCcCard,
 }: DisqualifiedSectionProps) {
   const th = { border: borderClassName, textFaint: textFaintClassName, textMuted: textMutedClassName };
   const panelId = useId();
@@ -231,7 +237,7 @@ export function DisqualifiedSection({
             <ExpirationDisclosure key={expiration} expiration={expiration}
               dte={group[0]?.bestCandidate?.dte ?? null} candidateCount={group.length}
               kind="disqualified" defaultOpen={false} borderClassName={th.border}>
-              {group.map(r => <DisqualifiedCard renderRowMeta={renderRowMeta} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />)}
+              {group.map(r => <DisqualifiedCard renderRowMeta={renderRowMeta} renderCcCard={renderCcCard} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />)}
             </ExpirationDisclosure>
           )) : results.map(r => (
             // CSP-WORKFLOW-0001 — candidateId (present for CSP results)
@@ -239,7 +245,7 @@ export function DisqualifiedSection({
             // symbol; other strategies fall back to symbol+strategy exactly
             // as before, since they still produce at most one disqualified
             // ScreenResult per symbol. Closes IMPORTANT-04.
-            <DisqualifiedCard renderRowMeta={renderRowMeta} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />
+            <DisqualifiedCard renderRowMeta={renderRowMeta} renderCcCard={renderCcCard} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />
           ))}
         </div>
       )}
