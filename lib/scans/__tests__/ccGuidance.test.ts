@@ -177,9 +177,9 @@ describe('order dialog limit (Ian): mid rounded down to the cent, never below th
     expect(ccStartingLimit({ midPerShare: 0.145, bidPerShare: 0.14, wide: false })).toBe(0.14);
     expect(ccStartingLimit({ midPerShare: 1.059, bidPerShare: 1.04, wide: false })).toBe(1.05);
   });
-  it('never below the bid; a wide call starts at the bid', () => {
+  it('never below the bid; a wide call also starts at the mid (Sell at bid is one click)', () => {
     expect(ccStartingLimit({ midPerShare: 0.4, bidPerShare: 0.45, wide: false })).toBe(0.45);
-    expect(ccStartingLimit({ midPerShare: 0.42, bidPerShare: 0.3, wide: true })).toBe(0.3);
+    expect(ccStartingLimit({ midPerShare: 0.42, bidPerShare: 0.3, wide: true })).toBe(0.42);
     expect(ccLimitFloor({ bidPerShare: 0.3 })).toBe(0.3);
     expect(ccLimitFloor({ bidPerShare: undefined })).toBe(0.01);
   });

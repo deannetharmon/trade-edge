@@ -28,6 +28,8 @@ export interface CcGridCell {
 export interface CcGrid {
   /** The cost basis (or entry price) the totals are measured against; null means totals are unavailable. */
   basis: number | null;
+  /** What was paid per share, set only when `basis` is that cost after put premium. */
+  paidBasis?: number | null;
   /** max(stock price, basis), the strike floor; null when it cannot be known. */
   floor: number | null;
   stockPrice: number | null;

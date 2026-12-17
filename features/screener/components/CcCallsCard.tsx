@@ -2,7 +2,7 @@
 
 // features/screener/components/CcCallsCard.tsx
 // CC-VISIBILITY-0001 card spec (mock v5). One plain answer first (Start here), then every call in one table grouped by what
-// you net if it is called away, then Details inside the card (where the stock ends up, sell-again, a link to the Trade Map).
+// you net if it is called away, then Details inside the card (embedded Trade Map, where the stock ends up, sell-again).
 // Every dollar figure sits next to its days. Every figure belongs to its own row's strike. Unknown values show a dash.
 // Display only: Sell hands the call to the existing order path. Nothing here places an order.
 
@@ -14,7 +14,6 @@ import { CC_GOALS, DEFAULT_CC_GOAL, ccStockMovePct, type CcGoal } from '@/lib/sc
 import { ccExpirationLabel } from '@/lib/scans/ccGuidance';
 import { buildTradeMapUrl } from '@/lib/trademap/deepLink';
 import type { Theme as MapTheme } from '@/lib/theme';
-import { ccStartingLimit } from './CcTradeModal';
 
 interface Theme { border: string; text: string; textMuted: string; textFaint: string; label?: string }
 
@@ -43,7 +42,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
   onSell?: (cell: CcGridCell) => void;
 }) {
   const model = useMemo(() => buildCcCardModel(grid, blocked), [grid, blocked]);
-  const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.stockPrice, pick]);
+  const start = useMemo(() => buildCcStartHere(model, { symbol, shares, basis: grid.basis, paidBasis: grid.paidBasis, price: grid.stockPrice, pick }), [model, symbol, shares, grid.basis, grid.paidBasis, grid.stockPrice, pick]);
   const [goal, setGoal] = useState<CcCardGoal>(DEFAULT_CC_GOAL);
   const expirations = useMemo(() => ccCardExpirations(model), [model]);
   const [expiryChoice, setExpiryChoice] = useState<string | null>(null);
@@ -100,14 +99,8 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
     );
   };
 
-  // On a wide spread the order dialog starts at the bid, so say what that pays beside the mid figure.
-  const startNote = (r: CcCardRow) => (r.cell.wide
-    ? <div data-testid="cc-order-start" className="text-[10px] font-normal text-amber-300">order starts at {money(ccStartingLimit({ midPerShare: r.cell.premiumPerShare, bidPerShare: r.cell.bid, wide: true }) * shares)}</div>
-    : null);
-
   const row = (r: CcCardRow) => {
     const open = openKey === r.key;
-    const gradeTone = r.grade === 'Poor' ? 'text-amber-300' : r.grade === 'OK' ? 'text-yellow-300' : 'text-emerald-400';
     return (
       <div key={r.key} data-testid="cc-card-row" className={`border-t ${th.border} px-2 py-2 hover:bg-slate-500/10`}>
         <div className={`${COLS} text-[12px]`}>
@@ -116,7 +109,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
             {rec && rec.row.key === r.key && <span data-testid="cc-card-recommended" className="ml-1.5 rounded border border-emerald-500 px-1 text-[10px] font-bold text-emerald-300">Recommended</span>}
             {pickKey === r.key && <span data-testid="cc-card-pick" className="ml-1.5 rounded border border-cyan-500 px-1 text-[10px] font-bold text-cyan-300">Screener pick</span>}
           </div>
-          <div className={`font-semibold ${th.text}`}>{money(r.collect)}{startNote(r)}</div>
+          <div className={`font-semibold ${th.text}`}>{money(r.collect)}</div>
           <div className={th.textMuted} title={`Called only if ${symbol} is above ${strikeText(r.strike)} on ${ccExpirationLabel(r.expiration)}`}>{(() => { const m = ccStockMovePct(grid, r.cell); return m === null ? '—' : m <= 0 ? 'now' : `+${m}%`; })()}</div>
           <div className={th.text} title={r.oneIn !== null ? `Roughly 1 in ${r.oneIn} chance it is called` : undefined}>{Math.round(r.chance * 100)}%</div>
           <div>
@@ -125,7 +118,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5" title={r.headsUp}>
-            {r.grade && <span data-testid="cc-card-gap" className={`rounded border border-current px-1.5 text-[11px] font-semibold ${gradeTone}`}>{r.grade}{r.gapPct !== null ? ` ${Math.round(r.gapPct)}%` : ''}</span>}
+            <span data-testid="cc-card-bidmid" className={th.textMuted}>{r.bidMidCost === null ? '—' : money(r.bidMidCost)}</span>
             {r.cell.thinOi && <span data-testid="cc-card-thin" className={`rounded border ${th.border} px-1.5 text-[11px] ${th.textMuted}`} title={`Open interest ${r.cell.openInterest}${typeof grid.oiMin === 'number' ? `, under your ${grid.oiMin} minimum` : ''}`}>OI {r.cell.openInterest}</span>}
           </div>
           <div className="flex gap-1.5">
@@ -140,7 +133,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
 
   const header = (
     <div className={`${COLS} border-b-2 ${th.border} px-2 py-1.5 text-[11px] font-bold uppercase tracking-wide ${th.textMuted}`}>
-      <div>Call</div><div>Collect</div><div title="How far the stock must rise for this call to be called away">Rise needed</div><div>Chance called</div><div>If called</div><div title="Gap between buy and sell price, as a percent of the mid. A wide call is never the recommended one.">Price gap</div><div />
+      <div>Call</div><div>Collect</div><div title="How far the stock must rise for this call to be called away">Rise needed</div><div>Chance called</div><div>If called</div><div title="What selling at the bid instead of the mid gives up, in dollars">Bid-Mid cost</div><div />
     </div>
   );
   const groupTone = (testId: string) => testId === 'cc-group-ahead'
@@ -200,23 +193,24 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
         {rec ? (
           <div data-testid="cc-recommendation" className={`mt-2 rounded-lg border ${th.border} p-3`}>
             <p className={`text-[14px] font-bold ${th.text}`}>{rec.label}: sell the {strikeText(rec.row.strike)} call expiring {ccExpirationLabel(rec.row.expiration)} ({rec.row.dte} days)</p>
-            <div className="mt-2 grid grid-cols-3 gap-3 text-[12px]">
-              <div><div className={th.textFaint}>Income now (for {rec.row.dte} days)</div><div className="text-[16px] font-bold text-emerald-400">{money(rec.income)}</div>{startNote(rec.row)}</div>
+            <div className="mt-2 grid grid-cols-4 gap-3 text-[12px]">
+              <div><div className={th.textFaint}>Income now (for {rec.row.dte} days)</div><div className="text-[16px] font-bold text-emerald-400">{money(rec.income)}</div></div>
               <div><div className={th.textFaint}>Your shares if called, at {strikeText(rec.row.strike)}</div>
                 <div className={`text-[16px] font-bold ${rec.stock === null ? th.textFaint : rec.stock >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{rec.stock === null ? '—' : signed(rec.stock)}</div></div>
               <div><div className={th.textFaint}>Total if called on {ccExpirationLabel(rec.row.expiration)}</div>
                 <div className={`text-[16px] font-bold ${rec.total === null ? th.textFaint : rec.total >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{rec.total === null ? '—' : `${signed(rec.total)} ${rec.total >= 0 ? 'profit' : 'loss'}`}</div></div>
+              <div title="Selling at the bid instead of the mid gives up this much"><div className={th.textFaint}>Bid-Mid cost</div><div data-testid="cc-rec-bidmid" className={`text-[16px] font-bold ${th.text}`}>{rec.row.bidMidCost === null ? '—' : money(rec.row.bidMidCost)}</div></div>
             </div>
             <p data-testid="cc-rec-outcomes" className={`mt-2 text-[13px] font-semibold ${th.text}`}>{rec.outcomes}</p>
-            <p className={`mt-1 text-[12px] ${th.textMuted}`}>{rec.sentence} {rec.row.headsUp}</p>
+            <p className={`mt-1 text-[12px] ${th.textMuted}`}>{rec.sentence}{rec.row.oiNote ? ` ${rec.row.oiNote}` : ''}</p>
             <p data-testid="cc-rec-why" className={`mt-1 text-[11px] ${th.textFaint}`}>{rec.why}</p>
             <div className="mt-2 flex gap-2">
               {onSell && <button type="button" data-testid="cc-rec-sell" onClick={e => { e.stopPropagation(); onSell(rec.row.cell); }} className="rounded-lg border border-cyan-500 px-3 py-1.5 text-[12px] font-bold text-cyan-300 hover:bg-cyan-500/10">Sell this call</button>}
               <button type="button" data-testid="cc-rec-details" onClick={e => { e.stopPropagation(); setOpenKey(rec.row.key); }} className={`rounded-lg border ${th.border} px-3 py-1.5 text-[12px] font-bold ${th.textMuted}`}>Details</button>
             </div>
           </div>
-        ) : <p data-testid="cc-rec-none" className={`mt-2 text-[12px] ${th.textFaint}`}>{goal === 'recover' && !model.ahead.some(r => r.expiration === expiry) ? 'No call in this expiration comes out even or ahead if called. Try another expiration, or choose a different goal.' : [...model.ahead, ...model.loss, ...model.unknownCost].some(r => r.expiration === expiry) ? 'No pick: the price gap is too wide on every call that fits. They are still listed below.' : 'No call in this window can be sold.'}</p>}
-        <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry. Hover a figure for detail.</p>
+        ) : <p data-testid="cc-rec-none" className={`mt-2 text-[12px] ${th.textFaint}`}>{goal === 'recover' ? 'No call in this expiration comes out even or ahead if called. Try another expiration, or choose a different goal.' : 'No call in this window can be sold.'}</p>}
+        <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry. Start at the mid price. Hover a figure for detail.</p>
       </div>
       <div className="overflow-x-auto"><div className="min-w-[760px]">
         {group('Calls that come out even or ahead if called away', model.ahead, 'cc-group-ahead')}
