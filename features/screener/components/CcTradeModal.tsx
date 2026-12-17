@@ -93,6 +93,8 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
   const [coverageLoaded, setCoverageLoaded] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<any>(null);
   const [error, setError] = useState('');
+  // The exact order the last dry run tested. Anything that changes the order, or an expired validation, needs a new one.
+  const [dryRunKey, setDryRunKey] = useState<string | null>(null);
   const [orderId, setOrderId] = useState('');
   const [quoteValidation, setQuoteValidation] = useState<{ at: number; executableCredit: number } | null>(null);
   const [tick, setTick] = useState(0);
@@ -202,8 +204,10 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
       const g = guardCcOrder(fresh, request);
       if (!g.allowed) throw new Error(g.reason);
       await validateQuote();
-      const data = await deps.dryRun(buildPayload());
+      const payload = buildPayload();
+      const data = await deps.dryRun(payload);
       setDryRunResult(data);
+      setDryRunKey(JSON.stringify(payload));
       setPhase('confirm');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Dry run failed.');
@@ -237,9 +241,14 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
       setPhase('done');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Order failed.');
+      setDryRunKey(null); // a refused or failed order is tested again before it can be sent
       setPhase('error');
     }
   };
+
+  let currentKey: string | null = null;
+  try { currentKey = JSON.stringify(buildPayload()); } catch { currentKey = null; }
+  const dryRunCurrent = dryRunKey !== null && dryRunKey === currentKey && validationFresh;
 
   const bpEffect = dryRunResult && dryRunResult['buying-power-effect'];
   const needsAck = belowBasis;
@@ -406,7 +415,7 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
           <p className={`text-[10px] ${th.textFaint}`}>No stop order: assignment is an acceptable outcome for a covered call.</p>
         </div>
 
-        {phase === 'confirm' && dryRunResult && bpEffect && (
+        {phase === 'confirm' && dryRunCurrent && bpEffect && (
           <div className={`${th.card} border ${th.border} rounded-xl p-3 mb-4 text-[10px] space-y-1`}>
             <p className={`font-bold ${th.textMuted} uppercase tracking-wider`}>Dry Run Result</p>
             <div className="flex justify-between"><span className={th.textFaint}>Buying power effect</span><span className={th.text}>{bpEffect['change-in-buying-power']} {bpEffect['change-in-buying-power-effect']}</span></div>
@@ -423,10 +432,10 @@ export function CcTradeModal({ th, order, deps, onClose, onPlaced }: Props) {
           {phase !== 'done' && (
             <button
               disabled={actionBlocked}
-              onClick={() => (dryRunResult ? placeOrder() : runDryRun())}
+              onClick={() => (dryRunCurrent ? placeOrder() : runDryRun())}
               className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold tracking-widest disabled:opacity-50"
             >
-              {phase === 'placing' ? 'PLACING...' : phase === 'dryrun' ? 'VALIDATING...' : needsAck && !acknowledged ? 'ACKNOWLEDGE TO CONTINUE' : dryRunResult ? 'PLACE ORDER' : 'DRY RUN'}
+              {phase === 'placing' ? 'PLACING...' : phase === 'dryrun' ? 'VALIDATING...' : needsAck && !acknowledged ? 'ACKNOWLEDGE TO CONTINUE' : dryRunCurrent ? 'PLACE ORDER' : 'DRY RUN'}
             </button>
           )}
         </div>

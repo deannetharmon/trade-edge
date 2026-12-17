@@ -74,13 +74,15 @@ describe('ccCardView METU fixtures', () => {
 });
 
 import { ccGoalRecommendation } from '../ccCardView';
+// The same mids on tight quotes: a wide call is never picked.
+const tight: CcGrid = { ...grid, cells: grid.cells.map(c => ({ ...c, bid: c.premiumPerShare - 0.01, ask: c.premiumPerShare + 0.01 })) };
 describe('goal recommendation (METU)', () => {
-  const m = buildCcCardModel(grid);
+  const m = buildCcCardModel(tight);
   it('one call per goal, with income, stock and total', () => {
-    const up = ccGoalRecommendation(m, grid, 'upside', 100)!;
+    const up = ccGoalRecommendation(m, tight, 'upside', 100)!;
     expect(up.row.strike).toBe(28);
     expect([up.income, up.stock, up.total]).toEqual([30, 106, 136]);
-    const bal = ccGoalRecommendation(m, grid, 'balanced', 100)!;
+    const bal = ccGoalRecommendation(m, tight, 'balanced', 100)!;
     expect(bal.row.strike).toBe(26);
     expect([bal.income, bal.stock, bal.total]).toEqual([67, -94, -27]);
   });
@@ -95,27 +97,27 @@ describe('goal recommendation (METU)', () => {
 
 import { ccCardExpirations } from '../ccCardView';
 describe('goal picks stay inside the selected expiration', () => {
-  const m = buildCcCardModel(grid);
+  const m = buildCcCardModel(tight);
   it('expirations soonest first; picks restricted to one', () => {
     expect(ccCardExpirations(m)).toEqual([{ expiration: '2026-12-18', dte: 11 }, { expiration: '2026-12-24', dte: 17 }]);
-    const d24 = ccGoalRecommendation(m, grid, 'balanced', 100, '2026-12-24')!;
+    const d24 = ccGoalRecommendation(m, tight, 'balanced', 100, '2026-12-24')!;
     expect([d24.row.expiration, d24.row.strike]).toEqual(['2026-12-24', 25]);
-    expect(ccGoalRecommendation(m, grid, 'upside', 100, '2026-12-18')!.row.strike).toBe(28);
+    expect(ccGoalRecommendation(m, tight, 'upside', 100, '2026-12-18')!.row.strike).toBe(28);
   });
 });
 
 describe('why this pick', () => {
   it('explains the goal range and the call chance', () => {
-    const m = buildCcCardModel(grid);
-    const r = ccGoalRecommendation(m, grid, 'balanced', 100, '2026-12-18')!;
+    const m = buildCcCardModel(tight);
+    const r = ccGoalRecommendation(m, tight, 'balanced', 100, '2026-12-18')!;
     expect(r.why).toMatch(/^Why this one: Balanced looks for calls with a 20%-35% chance of being called\. This one is \d+%/);
   });
 });
 
 describe('Recover my cost goal', () => {
-  const m = buildCcCardModel(grid);
+  const m = buildCcCardModel(tight);
   it('picks the highest premium among calls that are even or ahead if called', () => {
-    const r = ccGoalRecommendation(m, grid, 'recover', 100)!;
+    const r = ccGoalRecommendation(m, tight, 'recover', 100)!;
     expect(r.row.net).not.toBeNull();
     expect(r.row.net!).toBeGreaterThanOrEqual(0);
     expect(r.row.collect).toBe(Math.max(...m.ahead.map(x => x.collect)));
@@ -123,5 +125,13 @@ describe('Recover my cost goal', () => {
   });
   it('returns null when nothing is even or ahead in the expiration', () => {
     expect(ccGoalRecommendation({ ...m, ahead: [] }, grid, 'recover', 100)).toBeNull();
+  });
+});
+
+describe('wide calls', () => {
+  it('are never picked, for any goal', () => {
+    const wide: CcGrid = { ...grid, cells: grid.cells.map(c => ({ ...c, bid: c.premiumPerShare * 0.5, ask: c.premiumPerShare * 1.5 })) };
+    const m = buildCcCardModel(wide);
+    for (const goal of ['upside', 'balanced', 'income', 'recover'] as const) expect(ccGoalRecommendation(m, wide, goal, 100)).toBeNull();
   });
 });

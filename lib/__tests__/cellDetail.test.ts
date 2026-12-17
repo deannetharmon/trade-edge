@@ -2,6 +2,7 @@
 //
 // OPTMAP-0001 S4a (Alan, Quinn): the cell panel must agree with the grid and the summary it sits next to.
 
+import { shareLeg } from '@/lib/trademap/strategyLegs';
 import { describe, it, expect } from 'vitest';
 import { cellDetail } from '@/lib/trademap/cellDetail';
 import { computeGrid, DEFAULT_PRICING_PARAMS } from '@/lib/trademap/gridModel';
@@ -46,5 +47,13 @@ describe('cellDetail', () => {
   });
   it('is null when a leg cannot be valued (date after expiration)', () => {
     expect(cellDetail(legs, 45, '2026-12-19', '2026-11-17', P, 1.2)).toBeNull();
+  });
+});
+
+describe('cellDetail covered call', () => {
+  it('percent of premium uses the call premium, not the share cost', () => {
+    const cc = [shareLeg(21, '2026-12-11'), { right: 'C' as const, side: 'short' as const, strike: 48, expiration: '2026-12-11', quantity: 1, entryPrice: 0.37, iv: 1.2 }];
+    const d = cellDetail(cc, 11.25, '2026-12-11', '2026-11-17', P, 1.2)!;
+    expect(d.plPctOfPremium).toBeCloseTo((d.pl / 37) * 100, 6);
   });
 });

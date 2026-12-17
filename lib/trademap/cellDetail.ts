@@ -56,7 +56,8 @@ export function cellDetail(
     legDeltas.push({ side: leg.side, right: leg.right, strike: leg.strike, delta: g.delta });
   }
 
-  const premium = Math.abs(debit);
+  // The option premium only: a covered call's share cost is not premium.
+  const premium = Math.abs(netDebitOf(legs.filter(l => l.right !== 'S')) ?? 0);
   const pop = expirationIv != null && daysToExpiry > 0
     ? chanceOfProfit(legs, price, dateIso, expirationIv * params.ivMultiplier, params.riskFreeRate, params.dividendYield)
     : null;

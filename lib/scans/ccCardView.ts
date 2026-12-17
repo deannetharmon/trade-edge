@@ -58,7 +58,7 @@ const oneInOf = (d: number) => (d > 0 && d <= 1 ? Math.max(1, Math.round(1 / d))
 export function ccHeadsUp(r: { grade: CcGapGrade | null; gapPct: number | null; net: number | null; thinOi: boolean; openInterest?: number; oiMin?: number }): string {
   const bits: string[] = [];
   if (r.net !== null && r.net < 0) bits.push(`You lose $${Math.abs(Math.round(r.net))} if it is called.`);
-  if (r.grade === 'Poor' && r.gapPct !== null) bits.push(`Wide price gap (${Math.round(r.gapPct)}%): start at the mid price.`);
+  if (r.grade === 'Poor' && r.gapPct !== null) bits.push(`Wide price gap (${Math.round(r.gapPct)}%).`);
   else if (r.grade === 'Good') bits.push('Tight price gap.');
   else if (r.grade === 'OK') bits.push('Price gap is fine.');
   if (r.thinOi) bits.push(typeof r.openInterest === 'number' ? `Open interest is ${r.openInterest}${typeof r.oiMin === 'number' ? `, under your ${r.oiMin} minimum` : ''}: few traders hold this call, so fills can be harder.` : 'Few traders on this call.');
@@ -201,9 +201,10 @@ const goalWords: Record<CcCardGoal, string> = {
   income: 'Pays more now, and is more likely to be called.',
 };
 
-/** One recommended call for the goal, from every sellable call. A wide price gap does not rule a call out; it is flagged on the row. */
+/** One recommended call for the goal, from every sellable call. A wide price gap rules a call out of the pick, not out of the list. */
 export function ccGoalRecommendation(model: CcCardModel, grid: CcGrid, goal: CcCardGoal, shares: number, expiration?: string | null): CcGoalRecommendation | null {
-  const inExpiry = (r: CcCardRow) => !expiration || r.expiration === expiration;
+  // A wide (Poor) call is never the pick (decision 12/3). It stays listed and sellable.
+  const inExpiry = (r: CcCardRow) => (!expiration || r.expiration === expiration) && r.grade !== 'Poor';
   if (goal === 'recover') {
     // Strike at or above cost: being called is never a loss. Most premium wins; a lower chance of being called breaks ties.
     const best = model.ahead.filter(inExpiry).sort((a, b) => b.collect - a.collect || a.chance - b.chance)[0];

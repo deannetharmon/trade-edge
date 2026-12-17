@@ -44,9 +44,10 @@ import { parseTradeMapParams, type TradeMapPrefill } from '@/lib/trademap/deepLi
 import { buildCurve } from '@/lib/trademap/graphModel';
 import { CC_GOALS, type CcGoal } from '@/lib/scans/ccGridView';
 import { fetchCcBasisSettings } from '@/features/screener/useCcBasisSettings';
-import { resolveCcBasis, type CcBasisSource } from '@/lib/ccBasis/ccBasisSettings';
+import { resolveCcBasis, } from '@/lib/ccBasis/ccBasisSettings';
 import { getCoveredCallCapacityReport } from '@/lib/scans/tastytrade-client';
-import { expiryMetrics, shareLeg } from '@/lib/trademap/strategyLegs';
+import { useCcAdjustedBasis } from '@/features/screener/useCcAdjustedBasis';
+import { expiryMetrics, netDebit, shareLeg } from '@/lib/trademap/strategyLegs';
 import {
   STRATEGIES, buildTradeLegs, defaultAnchorStrike, defaultWidthSteps, legSpecs, type StrategyId,
 } from '@/lib/trademap/strategies';
@@ -217,8 +218,8 @@ export default function TradeMapView({ theme, prefill, embedded = false }: { the
   const allQuotes = useMemo(() => ({ ...stripQuotes, ...quotes }), [stripQuotes, quotes]);
   const built = useMemo(() => (specs && exp ? buildTradeLegs(specs, exp.date, allQuotes) : null), [specs, exp, allQuotes]);
   const [costBasisText, setCostBasisText] = useState('');
-  // Covered call: the cost basis you already have (typed on the screener, else the broker's), read once per symbol.
-  const [held, setHeld] = useState<{ shares: number; basis: number | null; source: CcBasisSource | null } | null>(null);
+  // Covered call: the cost basis you already have in the screener's order: typed, else after put premium, else the broker's.
+  const [held, setHeld] = useState<{ shares: number; broker: number | null; settings: Awaited<ReturnType<typeof fetchCcBasisSettings>>; cap: Parameters<typeof resolveCcBasis>[2] } | null>(null);
   useEffect(() => {
     setHeld(null);
     if (strategy !== 'cc' || !symbol) return;
@@ -228,22 +229,24 @@ export default function TradeMapView({ theme, prefill, embedded = false }: { the
         const report = await getCoveredCallCapacityReport(await getAccessToken());
         const cap = report.status === 'ok' ? report.bySymbol[symbol] ?? null : null;
         const settings = await fetchCcBasisSettings();
-        const r = resolveCcBasis(settings, symbol, cap);
-        if (live) setHeld({ shares: cap?.sharesOwned ?? 0, basis: r.basis, source: r.source });
+        const broker = cap && cap.costBasisComplete && cap.costBasis !== null && cap.costBasis > 0 ? cap.costBasis : null;
+        if (live) setHeld({ shares: cap?.sharesOwned ?? 0, broker, settings, cap });
       } catch {
-        if (live) setHeld({ shares: 0, basis: null, source: null });
+        if (live) setHeld({ shares: 0, broker: null, settings: {}, cap: null });
       }
     })();
     return () => { live = false; };
   }, [strategy, symbol]);
+  const adjustedBasis = useCcAdjustedBasis(symbol ?? '', strategy === 'cc' ? held?.shares ?? null : null, held?.broker ?? null);
+  const saved = held && symbol ? resolveCcBasis(held.settings, symbol, held.cap, adjustedBasis) : null;
   const typedBasis = parseFloat(costBasisText);
   const costBasis = useMemo(() => {
     if (Number.isFinite(typedBasis) && typedBasis > 0) return typedBasis;
-    if (held?.basis != null) return held.basis;
+    if (saved?.basis != null) return saved.basis;
     return spot != null ? Math.round(spot * 100) / 100 : null;
-  }, [typedBasis, held, spot]);
+  }, [typedBasis, saved?.basis, spot]);
   const basisNote = Number.isFinite(typedBasis) && typedBasis > 0 ? 'your entry'
-    : held?.basis != null ? (held.source === 'broker' ? 'from your broker' : 'your saved basis')
+    : saved?.basis != null ? (saved.source === 'broker' ? 'from your broker' : saved.source === 'adjusted' ? `after put premium${held?.broker != null ? ` (broker shows $${held.broker.toFixed(2)})` : ''}` : 'your saved basis')
     : held == null ? 'loading your holding…' : 'not held, using today\'s price';
   const legs = useMemo(() => {
     const opt = built?.legs ?? null;
@@ -416,7 +419,9 @@ export default function TradeMapView({ theme, prefill, embedded = false }: { the
   }, [specs, exp, quotes]);
   const blockers = sendBlockers({ gateStatus: gate.status, strategy, hasLegs: sendInfo?.credit != null, quantity: 1 });
 
-  const basis = { netDebit: grid?.netDebit ?? 0, maxLoss: em?.maxLoss ?? null };
+  // Percent of premium means the option premium: a covered call's share cost is left out.
+  const optionDebit = legs ? netDebit(legs.filter(l => l.right !== 'S')) : null;
+  const basis = { netDebit: optionDebit ?? 0, maxLoss: em?.maxLoss ?? null };
   // Two colors only. Strength follows the size of the amount; near breakeven the cell fades to the dark base.
   const mix = (to: [number, number, number], t: number): string => {
     const base = [12, 17, 30];

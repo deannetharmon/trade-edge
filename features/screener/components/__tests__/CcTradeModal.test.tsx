@@ -282,3 +282,36 @@ describe('CC-SLICE3 order dialog lines (New grades flag)', () => {
     expect(screen.queryByRole('button', { name: /ACKNOWLEDGE/ })).toBeNull();
   });
 });
+
+describe('CcTradeModal dry run stays tied to the order', () => {
+  const dryRun = () => userEvent.click(screen.getByRole('button', { name: 'DRY RUN' }));
+
+  it('needs a new dry run after the price or quantity changes', async () => {
+    const deps = makeDeps();
+    await open(deps);
+    await dryRun();
+    await screen.findByRole('button', { name: 'PLACE ORDER' });
+    await userEvent.click(screen.getByRole('button', { name: 'Raise limit price' }));
+    expect(screen.queryByRole('button', { name: 'PLACE ORDER' })).toBeNull();
+    await dryRun();
+    await screen.findByRole('button', { name: 'PLACE ORDER' });
+    await userEvent.click(screen.getByRole('button', { name: 'More contracts' }));
+    expect(screen.queryByRole('button', { name: 'PLACE ORDER' })).toBeNull();
+    expect(deps.place).not.toHaveBeenCalled();
+  });
+
+  it('offers a new dry run once the validation expires', async () => {
+    let now = 1000000;
+    const deps = makeDeps({ now: () => now });
+    await open(deps);
+    await dryRun();
+    await screen.findByRole('button', { name: 'PLACE ORDER' });
+    now += 20000;
+    await screen.findByRole('button', { name: 'DRY RUN' }, { timeout: 3000 });
+    await dryRun();
+    await userEvent.click(await screen.findByRole('button', { name: 'PLACE ORDER' }));
+    await screen.findByText(/ORD-1/);
+    expect(deps.dryRun).toHaveBeenCalledTimes(2);
+    expect(deps.place).toHaveBeenCalledTimes(1);
+  });
+});

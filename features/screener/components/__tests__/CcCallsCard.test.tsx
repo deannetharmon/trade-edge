@@ -4,11 +4,6 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CcGrid, CcGridCell } from '@/lib/scans/ccGridTypes';
 
-vi.mock('@/features/trade-map/TradeMapView', () => ({
-  default: ({ prefill, embedded }: { prefill?: { symbol?: string; strategy?: string; strike?: number }; embedded?: boolean }) => (
-    <div data-testid="map-stub">{`${prefill?.symbol}|${prefill?.strategy}|${prefill?.strike}|embedded=${String(embedded)}`}</div>
-  ),
-}));
 import { CcCallsCard } from '../CcCallsCard';
 
 const mk = (dte: number, expiration: string, strike: number, bid: number, ask: number, delta: number): CcGridCell => {
@@ -19,7 +14,7 @@ const mk = (dte: number, expiration: string, strike: number, bid: number, ask: n
 };
 const grid: CcGrid = {
   basis: 26.94, floor: 26.94, stockPrice: 23.45, contracts: 1, expirations: [{ expiration: '2026-12-18', dte: 11 }],
-  cells: [mk(11, '2026-12-18', 27, 0.4, 0.5, 0.23), mk(11, '2026-12-18', 28, 0.25, 0.35, 0.17), mk(11, '2026-12-18', 26, 0.65, 0.7, 0.3)],
+  cells: [mk(11, '2026-12-18', 27, 0.44, 0.46, 0.23), mk(11, '2026-12-18', 28, 0.29, 0.31, 0.17), mk(11, '2026-12-18', 26, 0.66, 0.68, 0.3)],
   left: { inTheMoney: 0, belowCost: 0, unusableQuote: 0, earnings: 0, farOtm: 0, truncated: 0 },
 };
 const th = { border: 'b', text: 't', textMuted: 'm', textFaint: 'f' };
@@ -41,7 +36,7 @@ describe('CcCallsCard (METU)', () => {
     expect(within(screen.getAllByTestId('cc-card-row').find(r => r.textContent!.includes('$28'))!).getByTestId('cc-card-recommended')).toBeInTheDocument();
   });
   it('expiration tabs: the recommendation stays inside the selected expiration', async () => {
-    const g = { ...grid, expirations: [{ expiration: '2026-12-18', dte: 11 }, { expiration: '2026-12-24', dte: 17 }], cells: [...grid.cells, mk(17, '2026-12-24', 25, 1.1, 1.4, 0.43)] };
+    const g = { ...grid, expirations: [{ expiration: '2026-12-18', dte: 11 }, { expiration: '2026-12-24', dte: 17 }], cells: [...grid.cells, mk(17, '2026-12-24', 25, 1.22, 1.28, 0.43)] };
     render(<CcCallsCard grid={g} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
     expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('Dec 18');
     await userEvent.click(screen.getByTestId('cc-expiry-2026-12-24'));
@@ -77,12 +72,12 @@ describe('CcCallsCard (METU)', () => {
     await userEvent.click(screen.getByText(/show why/));
     expect(screen.getByTestId('cc-group-blocked')).toHaveTextContent('$29 call, Dec 18 (11 days): Nobody trades this call');
   });
-  it('Details opens inside the card with the embedded Trade Map for that strike; Sell hands over that call', async () => {
+  it('Details opens inside the card with a Trade Map link for that strike; Sell hands over that call', async () => {
     const onSell = vi.fn();
     render(<CcCallsCard grid={grid} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" onSell={onSell} />);
     const rows = screen.getAllByTestId('cc-card-row');
     await userEvent.click(within(rows[0]).getByTestId('cc-card-details-btn'));
-    expect(screen.getByTestId('map-stub')).toHaveTextContent('METU|cc|27|embedded=true');
+    expect(screen.getByTestId('cc-card-trademap')).toHaveAttribute('href', '/trade-map?symbol=METU&strategy=cc&expiry=2026-12-18&strike=27');
     const d = screen.getByTestId('cc-card-details');
     expect(d).toHaveTextContent('-$149 loss');
     expect(d).toHaveTextContent('$26.49');
@@ -103,5 +98,12 @@ describe('CcCallsCard (METU)', () => {
     expect(tags).toHaveLength(1);
     expect(tags[0]).toHaveTextContent('OI 212');
     expect(tags[0]).toHaveAttribute('title', 'Open interest 212, under your 500 minimum');
+  });
+  it('never recommends a wide call, and shows what its order would start at', () => {
+    const wide = { ...grid, cells: [{ ...mk(11, '2026-12-18', 27, 0.2, 0.55, 0.28), wide: true }] };
+    render(<CcCallsCard grid={wide} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    expect(screen.queryByTestId('cc-recommendation')).toBeNull();
+    expect(screen.getByTestId('cc-rec-none')).toHaveTextContent('price gap is too wide');
+    expect(screen.getByTestId('cc-order-start')).toHaveTextContent('order starts at $20');
   });
 });
