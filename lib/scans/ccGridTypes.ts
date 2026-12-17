@@ -25,6 +25,19 @@ export interface CcGridCell {
   notCalledBasis: number | null;
 }
 
+/** CC-COST-STRIKE-0001: the first listed strike at or above cost in one expiration, kept even when a list filter drops it. */
+export interface CcCostStrike {
+  expiration: string;
+  dte: number;
+  strike: number;
+  /** Absolute delta; null when the broker gave none. */
+  delta: number | null;
+  /** The call itself when it can be sold; null when it cannot. */
+  cell: CcGridCell | null;
+  /** Plain words: why it cannot be sold, or why it was outside the normal list. Null for an ordinary listed call. */
+  reason: string | null;
+}
+
 export interface CcGrid {
   /** The cost basis (or entry price) the totals are measured against; null means totals are unavailable. */
   basis: number | null;
@@ -38,6 +51,8 @@ export interface CcGrid {
   oiMin?: number;
   expirations: Array<{ expiration: string; dte: number }>;
   cells: CcGridCell[];
+  /** Set only when the stock is under the cost basis. Display only: goal picks never read it. */
+  costStrikes?: CcCostStrike[];
   /** Calls left out of the grid, with the reason, so nothing disappears without a count. */
   left: { inTheMoney: number; belowCost: number; unusableQuote: number; earnings: number; farOtm: number; truncated: number };
 }

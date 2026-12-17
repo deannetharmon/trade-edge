@@ -217,3 +217,31 @@ describe('filterCcGrid', () => {
     expect(sanitizeCcMinPay(null)).toBe(25);
   });
 });
+
+describe('CC-COST-STRIKE-0001: first strike at or above cost', () => {
+  const cap = computeCoveredCallCapacity(100, 0, 0, 26.94);
+  const build = (legs: WheelChainLeg[], extra: { earningsDate?: string | null } = {}) =>
+    buildCcGrid({ expirations: [E1], chains: { [E1]: legs } }, { rules: RULES, capacity: cap, stockPrice: 23.45, ...extra });
+  const low = leg(E1, 26, 0.3, 0.4, 0.5);
+
+  it('keeps a far-out call the list drops, without adding it to the cells', () => {
+    const g = build([low, leg(E1, 28, 0.01, 0.05, 0.15), leg(E1, 29, 0.01, 0.05, 0.1)]);
+    expect(g.cells.map(c => c.strike)).toEqual([26]);
+    expect(g.costStrikes).toHaveLength(1);
+    expect(g.costStrikes![0]).toMatchObject({ strike: 28, reason: 'Almost never called' });
+    expect(g.costStrikes![0].cell?.premiumTotal).toBeGreaterThan(0);
+  });
+  it('shows why it cannot be sold: no buyer, nobody trades it, earnings', () => {
+    expect(build([low, leg(E1, 28, 0.05, 0, 0.15)]).costStrikes![0]).toMatchObject({ strike: 28, cell: null, reason: 'No buyer right now' });
+    expect(build([low, leg(E1, 28, 0.05, 0.1, 0.15, 0)]).costStrikes![0]).toMatchObject({ cell: null, reason: 'Nobody trades this call' });
+    expect(build([low, leg(E1, 28, 0.1, 0.1, 0.15)], { earningsDate: E1 }).costStrikes![0]).toMatchObject({ cell: null, reason: 'Earnings too close' });
+  });
+  it('an ordinary listed call carries no reason', () => {
+    const g = build([low, leg(E1, 28, 0.1, 0.1, 0.15)]);
+    expect(g.costStrikes![0].reason).toBeNull();
+    expect(g.costStrikes![0].cell).toBe(g.cells.find(c => c.strike === 28));
+  });
+  it('is absent when the stock is at or above cost', () => {
+    expect(buildCcGrid({ expirations: [E1], chains: { [E1]: [low] } }, { rules: RULES, capacity: cap, stockPrice: 27 }).costStrikes).toBeUndefined();
+  });
+});

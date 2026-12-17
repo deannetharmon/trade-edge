@@ -99,6 +99,25 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
     );
   };
 
+  const costLabel = (key: string) => {
+    const c = model.costStrikes.find(x => x.key === key);
+    if (!c || grid.basis === null) return null;
+    return <span data-testid="cc-card-cost-strike" className="block text-[11px] font-bold text-green-500">At or above your cost ${grid.basis.toFixed(2)}{c.reason ? <span className={`font-normal ${th.textMuted}`}> · {c.reason}</span> : null}</span>;
+  };
+
+  /** The cost strike when it cannot be sold: kept in the table, greyed, no price and no Sell. */
+  const unsellable = (c: (typeof model.costStrikes)[number]) => (
+    <div data-testid="cc-card-cost-unsellable" className={`border-t ${th.border} px-2 py-2`}>
+      <div className={`${COLS} text-[12px] ${th.textFaint}`}>
+        <div><span className="font-bold">{strikeText(c.strike)}</span>{costLabel(c.key)}</div>
+        <div>—</div>
+        <div>{grid.stockPrice ? `+${Math.round((c.strike / grid.stockPrice - 1) * 1000) / 10}%` : '—'}</div>
+        <div>{c.delta === null ? '—' : `${Math.round(c.delta * 100)}%`}</div>
+        <div>—</div><div>—</div><div />
+      </div>
+    </div>
+  );
+
   const row = (r: CcCardRow) => {
     const open = openKey === r.key;
     return (
@@ -108,6 +127,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
             <span className="font-bold">{strikeText(r.strike)}</span>
             {rec && rec.row.key === r.key && <span data-testid="cc-card-recommended" className="ml-1.5 rounded border border-emerald-500 px-1 text-[10px] font-bold text-emerald-300">Recommended</span>}
             {pickKey === r.key && <span data-testid="cc-card-pick" className="ml-1.5 rounded border border-cyan-500 px-1 text-[10px] font-bold text-cyan-300">Screener pick</span>}
+            {costLabel(r.key)}
           </div>
           <div className={`font-semibold ${th.text}`}>{money(r.collect)}</div>
           <div className={th.textMuted} title={`Called only if ${symbol} is above ${strikeText(r.strike)} on ${ccExpirationLabel(r.expiration)}`}>{(() => { const m = ccStockMovePct(grid, r.cell); return m === null ? '—' : m <= 0 ? 'now' : `+${m}%`; })()}</div>
@@ -139,23 +159,31 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
   const groupTone = (testId: string) => testId === 'cc-group-ahead'
     ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300'
     : testId === 'cc-group-loss' ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-slate-500/60 bg-slate-500/10 text-slate-200';
-  const group = (title: string, rows: CcCardRow[], testId: string) => rows.length === 0 ? null : (
+  const group = (title: string, sold: CcCardRow[], testId: string, extras: typeof model.costStrikes = []) => {
+    // The cost strike sits in strike order with the rest, sellable or not.
+    const items = [
+      ...sold.map(r => ({ key: r.key, expiration: r.expiration, dte: r.dte, strike: r.strike, node: () => row(r) })),
+      ...extras.map(c => ({ key: c.key, expiration: c.expiration, dte: c.dte, strike: c.strike, node: () => (c.row ? row(c.row) : unsellable(c)) })),
+    ];
+    if (extras.length) items.sort((a, b) => a.dte - b.dte || a.strike - b.strike);
+    return items.length === 0 ? null : (
     <div data-testid={testId} className={`mt-5 overflow-hidden rounded-lg border-2 ${th.border}`}>
       <div className={`flex items-center justify-between border-b-2 px-3 py-2 ${groupTone(testId)}`}>
         <p className="text-[14px] font-bold">{title}</p>
-        <span className="rounded-full border border-current px-2 text-[12px] font-bold">{rows.length}</span>
+        <span className="rounded-full border border-current px-2 text-[12px] font-bold">{sold.length}</span>
       </div>
       {header}
-      {rows.map((r, i) => (
+      {items.map((r, i) => (
         <div key={r.key}>
-          {(i === 0 || rows[i - 1].expiration !== r.expiration) && (
+          {(i === 0 || items[i - 1].expiration !== r.expiration) && (
             <p data-testid="cc-expiry-heading" className={`border-y ${th.border} bg-slate-500/15 px-2 py-1 text-[12px] font-bold ${th.text}`}>{ccExpirationLabel(r.expiration)} · {r.dte} days</p>
           )}
-          {row(r)}
+          {r.node()}
         </div>
       ))}
     </div>
-  );
+    );
+  };
 
   return (
     <div data-testid="cc-calls-card" className={`space-y-1 rounded-xl border ${th.border} p-3`} onClick={e => e.stopPropagation()}>
@@ -213,7 +241,7 @@ export function CcCallsCard({ grid, blocked, symbol, shares, th, onSell, pickKey
         <p className={`mt-2 text-[11px] ${th.textFaint}`}>All {model.ahead.length + model.loss.length + model.unknownCost.length} calls are listed below, by expiry. Start at the mid price. Hover a figure for detail.</p>
       </div>
       <div className="overflow-x-auto"><div className="min-w-[760px]">
-        {group('Calls that come out even or ahead if called away', model.ahead, 'cc-group-ahead')}
+        {group('Calls that come out even or ahead if called away', model.ahead, 'cc-group-ahead', model.costStrikes.filter(c => !model.ahead.some(r => r.key === c.key)))}
         {group('Calls that take a loss if called away', model.loss, 'cc-group-loss')}
         {group('Calls with no cost basis on file (net shown as a dash)', model.unknownCost, 'cc-group-unknown')}
       </div></div>

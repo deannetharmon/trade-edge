@@ -109,3 +109,26 @@ describe('CcCallsCard (METU)', () => {
     expect(document.body.textContent).not.toMatch(/Poor|Price gap/);
   });
 });
+
+describe('CcCallsCard cost strike (CC-COST-STRIKE-0001)', () => {
+  const cell = grid.cells[0]!; // $27, first strike above the $26.94 cost
+  const base = { expiration: '2026-12-18', dte: 11, strike: 27, delta: 0.23 };
+  it('labels that strike in green, listed once', () => {
+    const g: CcGrid = { ...grid, costStrikes: [{ ...base, cell, reason: null }] };
+    render(<CcCallsCard grid={g} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" />);
+    const marks = screen.getAllByTestId('cc-card-cost-strike');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveTextContent('At or above your cost $26.94');
+    expect(marks[0]).toHaveClass('text-green-500');
+    expect(screen.getAllByTestId('cc-card-row')).toHaveLength(3);
+  });
+  it('keeps an unsellable one in the table with the reason, no Sell, and leaves the pick alone', () => {
+    const g: CcGrid = { ...grid, cells: grid.cells.filter(c => c.strike === 26), costStrikes: [{ ...base, cell: null, reason: 'No buyer right now' }] };
+    render(<CcCallsCard grid={g} blocked={null} symbol="METU" shares={100} th={th} themeName="dark" onSell={vi.fn()} />);
+    const r = screen.getByTestId('cc-card-cost-unsellable');
+    expect(r).toHaveTextContent('$27');
+    expect(r).toHaveTextContent('No buyer right now');
+    expect(within(r).queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('cc-recommendation')).toHaveTextContent('$26 call');
+  });
+});

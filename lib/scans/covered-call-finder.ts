@@ -29,7 +29,7 @@ import { buildCandidateId } from './candidateIdentity';
 import { ccStrikeFloor } from './ccStrikeFloor';
 import { evaluateCcPickRule } from './ccPickRule';
 import { ccPremiumPerShare } from './ccPremium';
-import type { CcGrid, CcGridCell } from './ccGridTypes';
+import type { CcGrid, CcGridCell, CcCostStrike } from './ccGridTypes';
 import { assessOiLiquidity } from './oiLiquidity';
 import { evaluateHybridSpread } from './hybridSpread';
 import { earningsOnOrBeforeExpiration, EARNINGS_MIN_DAYS_AFTER_EXPIRY } from './earningsPrecheck';
@@ -453,7 +453,47 @@ export function buildCcGrid(
     if (any) expirations.push({ expiration: expDate, dte });
   }
   cells.sort((a, b) => a.dte - b.dte || a.strike - b.strike);
-  return { basis, floor: floorInfo.floor, stockPrice: price, contracts, oiMin: params.rules.OI_MIN, expirations, cells, left };
+
+  // CC-COST-STRIKE-0001: under water, every expiration also names its first strike at or above cost, filtered or not.
+  const costStrikes: CcCostStrike[] = [];
+  if (basis !== null && price !== null && basis > price) {
+    for (const expDate of chain.expirations) {
+      const dte = daysUntil(expDate);
+      if (dte < params.rules.DTE_MIN || dte > params.rules.DTE_MAX) continue;
+      let leg: WheelChainLeg | null = null;
+      for (const l of chain.chains[expDate] ?? []) {
+        if (l.optionType === 'C' && Number.isFinite(l.strikePrice) && l.strikePrice >= basis && (leg === null || l.strikePrice < leg.strikePrice)) leg = l;
+      }
+      if (leg === null) continue;
+      const delta = leg.delta != null && Number.isFinite(leg.delta) ? Math.abs(leg.delta) : null;
+      const base = { expiration: expDate, dte, strike: leg.strikePrice, delta };
+      const listed = cells.find(c => c.expiration === expDate && c.strike === base.strike);
+      const blockedWhy = !isEarningsSafeForExpiration(params.earningsDate, expDate) ? 'Earnings too close'
+        : !(Number.isFinite(leg.bid) && leg.bid > 0) ? 'No buyer right now'
+        : !(Number.isFinite(leg.ask) && leg.ask >= leg.bid) ? 'No usable price'
+        : delta === null ? 'No chance figure from the broker'
+        : !(leg.openInterest > 0) ? 'Nobody trades this call'
+        : null;
+      if (blockedWhy !== null) { costStrikes.push({ ...base, cell: null, reason: blockedWhy }); continue; }
+      if (listed) { costStrikes.push({ ...base, cell: listed, reason: null }); continue; }
+      const premiumPerShare = ccPremiumPerShare((leg.bid + leg.ask) / 2);
+      const premiumTotal = Math.round(premiumPerShare * 100 * contracts * 100) / 100;
+      const calledAwayTotal = Math.round(((leg.strikePrice - basis) * 100 * contracts + premiumTotal) * 100) / 100;
+      costStrikes.push({
+        ...base, reason: 'Almost never called',
+        cell: {
+          expiration: expDate, dte, strike: leg.strikePrice, delta: delta!, bid: leg.bid, ask: leg.ask, premiumPerShare,
+          openInterest: leg.openInterest, occSymbol: leg.occSymbol,
+          wide: evaluateHybridSpread(leg.bid, leg.ask, { rejectPct: params.rules.WIDTH_PCT_MAX, warnPct: CC_WARN_PCT_UNUSED, ceiling: params.rules.WIDTH_CEILING, floorDollars: CC_GAP_FLOOR_DOLLARS }).reject,
+          thinOi: !(leg.openInterest >= params.rules.OI_MIN),
+          calledAwayTotal, calledAwayPct: Math.round((calledAwayTotal / (basis * 100 * contracts)) * 10000) / 100,
+          premiumTotal, notCalledBasis: Math.round((basis - premiumPerShare) * 100) / 100,
+        },
+      });
+    }
+    costStrikes.sort((a, b) => a.dte - b.dte);
+  }
+  return { basis, floor: floorInfo.floor, stockPrice: price, contracts, oiMin: params.rules.OI_MIN, expirations, cells, left, ...(costStrikes.length ? { costStrikes } : {}) };
 }
 
 // ── CC-WHEEL-0001: why did nothing qualify? ─────────────────────────────

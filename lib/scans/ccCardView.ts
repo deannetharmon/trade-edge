@@ -4,7 +4,7 @@
 // the Start here sentences, the grouped rows, and the Details numbers (expiry results, sell-again table). Every figure on a row
 // comes from that row's own call; unknown inputs show as null (the view prints a dash), never a guess.
 
-import type { CcGrid, CcGridCell } from './ccGridTypes';
+import type { CcCostStrike, CcGrid, CcGridCell } from './ccGridTypes';
 import type { CcBlockedCall, CcBlockedReason } from './ccBlocked';
 import { ccBucket, netIfCalledDollars } from './ccPickRule';
 import { ccPriceGapPct, ccExpirationLabel } from './ccGuidance';
@@ -51,6 +51,8 @@ export interface CcCardModel {
   unknownCost: CcCardRow[];
   blocked: Array<CcBlockedCall & { why: string }>;
   blockedTotal: number;
+  /** CC-COST-STRIKE-0001: first strike at or above cost, per expiration. `row` is null when it cannot be sold. */
+  costStrikes: Array<CcCostStrike & { key: string; row: CcCardRow | null }>;
   /** Calls the scan left out of the list, counted so nothing disappears silently. */
   leftOut: { inTheMoney: number; farOtm: number; earnings: number; truncated: number };
 }
@@ -76,7 +78,7 @@ export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[
   const ahead: CcCardRow[] = [];
   const loss: CcCardRow[] = [];
   const unknownCost: CcCardRow[] = [];
-  for (const cell of grid.cells) {
+  const toRow = (cell: CcGridCell): CcCardRow => {
     const net = grid.basis === null ? null : netIfCalledDollars(cell.strike, cell.premiumPerShare, grid.basis, shares);
     const gapPct = ccPriceGapPct(cell.bid, cell.ask);
     const bidMidCost = ccBidMidCost(cell.premiumPerShare, cell.bid, Math.max(1, grid.contracts));
@@ -86,6 +88,10 @@ export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[
       headsUp: ccHeadsUp({ bidMidCost, gapPct, net, thinOi: cell.thinOi, openInterest: cell.openInterest, oiMin: grid.oiMin }),
       oiNote: ccOiNote({ thinOi: cell.thinOi, openInterest: cell.openInterest, oiMin: grid.oiMin }), cell,
     };
+    return row;
+  };
+  for (const cell of grid.cells) {
+    const row = toRow(cell);
     const bucket = ccBucket({ strike: cell.strike, bid: cell.bid, mid: cell.premiumPerShare, openInterest: cell.openInterest, costBasis: grid.basis });
     if (bucket === 'NO_LOSS') ahead.push(row);
     else if (bucket === 'LOSS') loss.push(row);
@@ -95,8 +101,13 @@ export function buildCcCardModel(grid: CcGrid, blocked?: { calls: CcBlockedCall[
   ahead.sort((a, b) => a.dte - b.dte || a.strike - b.strike);
   loss.sort((a, b) => a.dte - b.dte || b.strike - a.strike);
   const calls = (blocked?.calls ?? []).map(c => ({ ...c, why: CC_BLOCKED_TEXT[c.reason] }));
+  const sellable = [...ahead, ...loss, ...unknownCost];
+  const costStrikes = (grid.costStrikes ?? []).map(c => {
+    const key = `${c.expiration}|${c.strike}`;
+    return { ...c, key, row: sellable.find(r => r.key === key) ?? (c.cell ? toRow(c.cell) : null) };
+  });
   return {
-    ahead, loss, unknownCost, blocked: calls, blockedTotal: blocked?.total ?? calls.length,
+    ahead, loss, unknownCost, costStrikes, blocked: calls, blockedTotal: blocked?.total ?? calls.length,
     leftOut: { inTheMoney: grid.left.inTheMoney, farOtm: grid.left.farOtm, earnings: grid.left.earnings, truncated: grid.left.truncated },
   };
 }
