@@ -5823,6 +5823,15 @@ function ScreenerChartLink({ symbol, th, showChart, setShowChart, sparkData, set
   );
 }
 
+// CC-CHART-LINK-0001: the same chart link for a row that has no chart state of its own.
+function CcRowChartLink({ symbol, th }: { symbol: string; th: typeof THEMES[Theme] }) {
+  const [showChart, setShowChart] = useState(false);
+  const [sparkData, setSparkData] = useState<number[] | null>(null);
+  const [sparkLoading, setSparkLoading] = useState(false);
+  return <ScreenerChartLink symbol={symbol} th={th} showChart={showChart} setShowChart={setShowChart}
+    sparkData={sparkData} setSparkData={setSparkData} sparkLoading={sparkLoading} setSparkLoading={setSparkLoading} />;
+}
+
 function PmccLegRejectionAudit({ rejections, summary }: {
   rejections: readonly PmccLegRejection[];
   summary: ReturnType<typeof summarizePmccLegRejections>;
@@ -13533,6 +13542,7 @@ export default function Home() {
                       textFaintClassName={th.textFaint}
                       textMutedClassName={th.textMuted}
                       renderRowAction={r => renderCcEarningsRescreen(r, th)}
+                      renderSymbolLink={r => <CcRowChartLink symbol={r.symbol} th={th} />}
                       renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : `Timing: ${b.reason}`; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
                       renderRowMeta={r => r.strategy === 'CC' ? <RsiCallsChips symbol={r.symbol} rsi={trendRsiForDisplay(r.trendResult?.metrics)} price={r.price} costBasis={r.ccRegrade?.capacity.costBasis ?? null} /> : null}
                     />
@@ -13821,6 +13831,7 @@ export default function Home() {
                     textFaintClassName={th.textFaint}
                     textMutedClassName={th.textMuted}
                     renderRowAction={r => renderCcEarningsRescreen(r, th)}
+                    renderSymbolLink={r => <CcRowChartLink symbol={r.symbol} th={th} />}
                       renderCcCard={r => r.ccGrid ? <CcCallsCard grid={r.ccGrid} blocked={r.ccBlocked ?? null} symbol={r.symbol} shares={r.ccGrid.contracts * 100} th={th} themeName={theme} rsiLine={(() => { const b = ccRsiBand({ rsi: trendRsiForDisplay(r.trendResult?.metrics), floor: readCcRsiCutoff() }); return b.label ? `Timing: ${b.label}${b.subLabel ? ` (${b.subLabel})` : ''}. ${b.reason}` : `Timing: ${b.reason}`; })()} onSell={cell => { const o = ccOrderInputFromCell(r, cell); if (o) openCcFromScan(r, o); }} /> : null}
                       renderRowMeta={r => r.strategy === 'CC' ? <RsiCallsChips symbol={r.symbol} rsi={trendRsiForDisplay(r.trendResult?.metrics)} price={r.price} costBasis={r.ccRegrade?.capacity.costBasis ?? null} /> : null}
                   />

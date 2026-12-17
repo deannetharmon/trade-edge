@@ -40,6 +40,8 @@ export interface DisqualifiedSectionProps {
   renderRowMeta?: (result: ScreenResult) => ReactNode;
   /** CC-VISIBILITY-0001: the covered-call card for a CC row that has a grid; replaces the old outside-your-view block and popup button. */
   renderCcCard?: (result: ScreenResult) => ReactNode;
+  /** CC-CHART-LINK-0001: the quick chart link shown under a covered-call row's symbol. */
+  renderSymbolLink?: (result: ScreenResult) => ReactNode;
 }
 
 function essentialStructure(result: ScreenResult): string {
@@ -86,12 +88,14 @@ function DisqualifiedCard({
   renderRowAction,
   renderRowMeta,
   renderCcCard,
+  renderSymbolLink,
 }: {
   result: ScreenResult;
   th: { border: string; textFaint: string; textMuted: string };
   renderRowAction?: (result: ScreenResult) => ReactNode;
   renderRowMeta?: (result: ScreenResult) => ReactNode;
   renderCcCard?: (result: ScreenResult) => ReactNode;
+  renderSymbolLink?: (result: ScreenResult) => ReactNode;
 }) {
   const panelId = useId();
   const candidateLabel = result.bestCandidate
@@ -120,7 +124,10 @@ function DisqualifiedCard({
   return (
     <div className={`border ${th.border} rounded-lg overflow-hidden`}>
       <div className="flex items-center gap-3 px-3 py-2 text-[10px]">
-        <span className="shrink-0 font-semibold w-14">{result.symbol}</span>
+        <span className="shrink-0 font-semibold w-14">
+          {result.symbol}
+          {result.strategy === 'CC' && renderSymbolLink ? <span className="block font-normal">{renderSymbolLink(result)}</span> : null}
+        </span>
         <span className={`shrink-0 ${th.textFaint} w-10`}>{result.strategy}</span>
         <span className={`shrink-0 ${th.textFaint} w-28`}>{essentialStructure(result)}</span>
         {/* Never a bare color badge -- the reason text itself is always
@@ -187,6 +194,7 @@ export function DisqualifiedSection({
   renderRowAction,
   renderRowMeta,
   renderCcCard,
+  renderSymbolLink,
 }: DisqualifiedSectionProps) {
   const th = { border: borderClassName, textFaint: textFaintClassName, textMuted: textMutedClassName };
   const panelId = useId();
@@ -242,7 +250,7 @@ export function DisqualifiedSection({
             <ExpirationDisclosure key={expiration} expiration={expiration}
               dte={group[0]?.bestCandidate?.dte ?? null} candidateCount={group.length}
               kind="disqualified" defaultOpen={false} borderClassName={th.border}>
-              {group.map(r => <DisqualifiedCard renderRowMeta={renderRowMeta} renderCcCard={renderCcCard} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />)}
+              {group.map(r => <DisqualifiedCard renderRowMeta={renderRowMeta} renderCcCard={renderCcCard} renderSymbolLink={renderSymbolLink} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />)}
             </ExpirationDisclosure>
           )) : results.map(r => (
             // CSP-WORKFLOW-0001 — candidateId (present for CSP results)
@@ -250,7 +258,7 @@ export function DisqualifiedSection({
             // symbol; other strategies fall back to symbol+strategy exactly
             // as before, since they still produce at most one disqualified
             // ScreenResult per symbol. Closes IMPORTANT-04.
-            <DisqualifiedCard renderRowMeta={renderRowMeta} renderCcCard={renderCcCard} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />
+            <DisqualifiedCard renderRowMeta={renderRowMeta} renderCcCard={renderCcCard} renderSymbolLink={renderSymbolLink} key={r.candidateId ?? `${r.symbol}-${r.strategy}`} result={r} th={th} renderRowAction={renderRowAction} />
           ))}
         </div>
       )}
