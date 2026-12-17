@@ -19,6 +19,7 @@ import { toWholePositionThetaDollars } from '@/lib/portfolio/positionMetrics';
 import { buildCapitalViewModel } from './presentation';
 import { isLeveragedEtf } from '@/lib/leveragedEtfs';
 import { buildReserveStatus, type ReserveStatus } from '@/lib/portfolio/reserveStatus';
+import { equityChangeKey, type EquityChange } from '@/lib/portfolio-data/equityChange';
 
 export const DEFAULT_EXPOSURE_LIMIT_PCT = 25;
 /** CONCENTRATION-TIERS-0001: muted below this, amber from here, red from the exposure limit. */
@@ -74,7 +75,7 @@ const nyDate = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Ame
 /** PL-DAY-ROW-0001: 1-day change plus, when unavailable, the reason (never a silent zero). */
 export interface DayChangeDetail { value: number | null; reason: string | null; sinceOpen: boolean }
 
-export const EQUITY_DAY_UNAVAILABLE_REASON = 'no previous-close data for stock holdings yet';
+export const EQUITY_DAY_UNAVAILABLE_REASON = 'price history not loaded';
 
 export function positionDayChangeDetail(position: Pick<Position, 'legs'>, nowMs: number): DayChangeDetail {
   if (!position.legs.length) return { value: null, reason: 'no option legs', sinceOpen: false };
@@ -217,6 +218,8 @@ export interface PortfolioSummaryInput {
   optionBuyingPower?: number | null;
   nowMs: number;
   exposureLimitPct?: number;
+  /** EQUITY-CHANGE-0001: 1D and 1W per holding, keyed by equityChangeKey. */
+  equityChanges?: ReadonlyMap<string, EquityChange>;
 }
 
 const finiteOrNull = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -283,12 +286,12 @@ function optionMember(position: Position, attention: boolean, nowMs: number, cov
   };
 }
 
-function equityMember(holding: EquityHolding): Member {
+function equityMember(holding: EquityHolding, change: EquityChange | undefined): Member {
   const cost = holding.basisComplete && holding.basis != null && Number.isFinite(holding.basis) ? Math.abs(holding.basis * holding.quantity) : null;
   return {
     key: `EQUITY:${holding.symbol}`, kind: 'equity', strategy: 'EQUITY', dte: null,
     group: 'EQUITY', symbol: holding.symbol, pnl: holding.unrealizedPnl, shares: holding.direction === 'Long' ? holding.quantity : null, basisAmount: cost, capital: cost,
-    theta: null, day: null, dayReason: EQUITY_DAY_UNAVAILABLE_REASON, week: null, weekSince: null, attention: false, covered: false,
+    theta: null, day: change?.day ?? null, dayReason: change ? change.dayReason : EQUITY_DAY_UNAVAILABLE_REASON, week: change?.week ?? null, weekSince: change?.weekSince ?? null, attention: false, covered: false,
   };
 }
 
@@ -352,11 +355,11 @@ function coveredCallKeys(rows: PortfolioSummaryInput['rows'], equities: Portfoli
   return covered;
 }
 
-function buildMembers(input: Pick<PortfolioSummaryInput, 'rows' | 'equities' | 'nowMs'>): Member[] {
+function buildMembers(input: Pick<PortfolioSummaryInput, 'rows' | 'equities' | 'nowMs' | 'equityChanges'>): Member[] {
   const covered = coveredCallKeys(input.rows, input.equities);
   return [
     ...input.rows.map(r => optionMember(r.position, r.needsAttention, input.nowMs, covered.has(r.position.key))),
-    ...input.equities.map(equityMember),
+    ...input.equities.map(h => equityMember(h, input.equityChanges?.get(equityChangeKey(h)))),
   ];
 }
 

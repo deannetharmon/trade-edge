@@ -7,6 +7,7 @@ import { ChartLinkButton } from '@/components/ChartLinkButton';
 import { IntentSelect } from './IntentSelect';
 import { useAutoRefreshPause } from '@/components/portfolio-data/usePortfolioAutoRefresh';
 import { PortfolioSummaryStrip } from './PortfolioSummaryStrip';
+import { useEquityChanges } from './useEquityChanges';
 import { buildPortfolioSummary, positionDayChangeDetail, positionInSummaryGroup, type SummaryGroupKey } from './model/portfolioSummary';
 import { sameWidths } from './model/stockColumnAlignment';
 import { nextEarningsLine } from './model/nextEarnings';
@@ -957,15 +958,18 @@ export function PositionsWorkspace({ model: fullModel, th, getManagementActions,
   // narrows both lists below; the strip's own numbers never change with the filter.
   const [summaryGroup, setSummaryGroup] = useState<SummaryGroupKey | null>(null);
   const [summarySymbols, setSummarySymbols] = useState<string[] | null>(null);
+  const equityHoldings = useMemo(() => fullModel.symbolGroups.flatMap(group => group.equities), [fullModel]);
+  const equityChanges = useEquityChanges(equityHoldings);
   const summary = useMemo(() => buildPortfolioSummary({
     rows: fullModel.analysisRows.map(row => ({ position: row.position, needsAttention: row.needsAttention })),
-    equities: fullModel.symbolGroups.flatMap(group => group.equities),
+    equities: equityHoldings,
+    equityChanges,
     pendingOrders,
     cashBalance,
     netLiquidity,
     optionBuyingPower,
     nowMs: Date.now(),
-  }), [fullModel, pendingOrders, cashBalance, netLiquidity, optionBuyingPower]);
+  }), [fullModel, equityHoldings, equityChanges, pendingOrders, cashBalance, netLiquidity, optionBuyingPower]);
   const model = useMemo<PositionsWorkspaceModel>(() => {
     if (summaryGroup == null && summarySymbols == null) return fullModel;
     const keep = (position: Position) => (summarySymbols == null || summarySymbols.includes(position.symbol)) && positionInSummaryGroup(position, summaryGroup);

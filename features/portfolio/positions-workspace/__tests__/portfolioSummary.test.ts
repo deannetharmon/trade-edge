@@ -119,7 +119,7 @@ describe('PL-DAY-ROW-0001: per-row 1D with a reason', () => {
     const s = buildPortfolioSummary({ rows: [row(csp('SOXL')), row(csp('A', { legs: [leg({ closePrice: undefined })] }))], equities: [equity({ symbol: 'SNDK' })], pendingOrders: [], cashBalance: 1000, nowMs: NOW });
     expect(s.total.dayMissing).toEqual([
       { symbol: 'A', reason: 'previous close unavailable' },
-      { symbol: 'SNDK', reason: 'no previous-close data for stock holdings yet' },
+      { symbol: 'SNDK', reason: 'price history not loaded' },
     ]);
   });
 });
