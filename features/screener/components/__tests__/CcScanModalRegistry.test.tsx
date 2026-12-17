@@ -88,9 +88,9 @@ describe('quick-select pills follow the shared pill and input contract', () => {
   it('a DTE change reaches the request and the default delta and width ride along unchanged', async () => {
     const onRun = vi.fn();
     open({ onRun });
-    await userEvent.click(pill('DTE range quick select', '7–14'));
+    await userEvent.click(pill('DTE range quick select', '0–14'));
     await userEvent.click(screen.getByRole('button', { name: 'RUN CC SCAN →' }));
-    expect(onRun.mock.calls[0][0].rules).toMatchObject({ DTE_MIN: 7, DTE_MAX: 14, DELTA_MIN: 0.2, DELTA_MAX: 0.35, WIDTH_PCT_MAX: 10, WIDTH_CEILING: 0.5, OI_MIN: 100 });
+    expect(onRun.mock.calls[0][0].rules).toMatchObject({ DTE_MIN: 0, DTE_MAX: 14, DELTA_MIN: 0.2, DELTA_MAX: 0.35, WIDTH_PCT_MAX: 10, WIDTH_CEILING: 0.5, OI_MIN: 100 });
   });
 
   it('DTE is the only quick select', () => {
@@ -142,8 +142,8 @@ describe('the recap is built from the registry and updates as you edit', () => {
     expect(summary).not.toHaveTextContent('OI 100');
     // Two positions with capacity (AAA 4 + BBB 2 = 6); the fully covered one is not counted.
     expect(summary).toHaveTextContent('2 positions selected · up to 6 contracts');
-    await userEvent.click(pill('DTE range quick select', '7–14'));
-    expect(summary).toHaveTextContent('7–14 DTE');
+    await userEvent.click(pill('DTE range quick select', '0–14'));
+    expect(summary).toHaveTextContent('0–14 DTE');
   });
 
   it('leaves a hidden position out of the capacity line', () => {

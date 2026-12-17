@@ -92,7 +92,7 @@ export const CC_CRITERIA: readonly CcCriterion[] = [
       kind: 'range', minKey: 'DTE_MIN', maxKey: 'DTE_MAX', minLabel: 'Min DTE', maxLabel: 'Max DTE',
       minTitle: 'Earliest expiration to include', maxTitle: 'Latest expiration to include', step: '1',
       presets: [
-        { label: '7–14', min: 7, max: 14 },
+        { label: '0–14', min: 0, max: 14 },
         { label: '7–21', min: 7, max: 21 },
         { label: '21–45', min: 21, max: 45 },
         { label: '30–45', min: 30, max: 45 },
