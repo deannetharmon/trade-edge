@@ -52,7 +52,7 @@ import {
 import type { PositionObjectiveInput, PositionHealthScore, PortfolioObjective, PortfolioRecommendation, PortfolioFinancialContext, PortfolioPricingDecisionEvidence, PortfolioPricingFreshness } from '@/lib/portfolio-intelligence';
 import { computePositionValuation, type PositionValuation } from '@/lib/positionValuation';
 import { classifyPositionLifecycle } from '@/lib/portfolio/positionLifecycle';
-import { envelopeIsLiveBracket } from '@/lib/portfolio/complexEnvelope';
+import { envelopeIsLiveBracket, isDeadOrderStatus } from '@/lib/portfolio/complexEnvelope';
 import { canonicalRecommendationPriority } from '@/lib/portfolio/canonicalRecommendationPresentation';
 import { technicalAlignmentForStrategy, type TrendDirection } from '@/lib/portfolio/trendClassification';
 import {
@@ -775,7 +775,10 @@ export function findProfitGtcOrder(positionLegs: PositionLeg[], gtcOrders: GtcOr
   const shortLeg = positionLegs.find(l => l.direction === 'Short');
   if (!shortLeg?.symbol) return null;
   const shortSymbol = normalizeOccSymbol(shortLeg.symbol);
+  // ORDER-FRESH-0001: a finished order, or a complex-order wrapper with no price of its own, is not a working close.
   return gtcOrders.find(order =>
+    !isDeadOrderStatus(order.status) &&
+    parseFloat(order.price) > 0 &&
     !isStopOrder(order) &&
     (order.orderType.toLowerCase().includes('limit') || order.orderType === '') &&
     order.legs.some(leg =>

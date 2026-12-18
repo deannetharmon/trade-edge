@@ -266,6 +266,7 @@ import { PMCC_REVIEW_HANDOFF_STORAGE_KEY, type PmccReviewHandoff } from '@/lib/s
 // with assertLiveContextReady -- defense in depth, not reliance on the
 // render-level gate alone (§3.3).
 import { usePortfolioMode } from '@/components/portfolio-mode/PortfolioModeProvider';
+import { readWorkingCloseNow } from '@/lib/portfolio-data/freshWorkingClose';
 import { ExitWalkHost, ExitWalkProvider } from '@/components/portfolio/ExitWalkPanel';
 import { PortfolioModeGateNotice } from '@/components/portfolio-mode/PortfolioModeGateNotice';
 import { assertLiveContextReady } from '@/lib/portfolio-mode/guardrails';
@@ -3538,13 +3539,18 @@ function BatchConfirmModal({
       const token = dryRun ? 'DRY-RUN' : await getAccessToken();
       let completed = 0;
 
-      for (const item of activeItems) {
+      for (let item of activeItems) {
         let cancelledExistingGtc = false;
         let replacementSubmitted = false;
         let cancelledPairedLeg: ReconstructablePairedLeg | null = null;
         let dayPromotedToGtc = false;
         try {
           let orderId: string;
+
+          // ORDER-FRESH-0001: re-read the working close now; the id and price captured at page load are never used to cancel.
+          if (!dryRun && item.pos.hasGtc && gtcConfirmed.has(item.pos.key)) {
+            item = { ...item, pos: { ...item.pos, ...(await readWorkingCloseNow(item.pos, token)) } };
+          }
 
           // AUTO CANCEL EXISTING GTC IF USER CONFIRMED
           if (!dryRun && item.pos.hasGtc && gtcConfirmed.has(item.pos.key)) {

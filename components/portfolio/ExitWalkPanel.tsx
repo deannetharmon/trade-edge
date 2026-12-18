@@ -16,6 +16,7 @@ import { getExecutableOptionQuotes } from '@/lib/scans/tastytrade-client';
 import { BASE, getAccessToken, ttFetch } from '@/lib/tastytrade/client';
 import { criticalGtcRestorationWarning } from '@/lib/portfolio/existingGtcReplacement';
 import { cancelWorkingCloseForWalk } from '@/lib/exit-walk/workingClose';
+import { readWorkingCloseNow, type FreshWorkingClose } from '@/lib/portfolio-data/freshWorkingClose';
 import { tickTableFromNestedChain, type TickTable } from '@/lib/portfolio/tickSize';
 import type { PendingOrder, Position } from '@/lib/portfolio-data/types';
 import {
@@ -90,7 +91,7 @@ export function ExitWalkHost({ pos, onClose }: { pos: Position; onClose: () => v
 type Prepared =
   | { kind: 'loading' }
   | { kind: 'refused'; text: string }
-  | { kind: 'ready'; side: ExitSide; plan: Plan; quote: Quote; tickTable: TickTable | null; eligibility: Extract<ExitWalkEligibility, { ok: true }> };
+  | { kind: 'ready'; side: ExitSide; plan: Plan; quote: Quote; tickTable: TickTable | null; eligibility: Extract<ExitWalkEligibility, { ok: true }>; working: FreshWorkingClose | null };
 
 const toneClass: Record<PanelChip['tone'], string> = {
   neutral: 'border-neutral-700 text-slate-400',
@@ -127,10 +128,12 @@ function ExitWalkDialog({ pos, ctx, onClose }: { pos: Position; ctx: ExitWalkCon
     const nowMs = Date.now();
     // EXIT-WALK-CANCEL-0001: a working GTC close no longer refuses; the walk offers to cancel it. Dry run places nothing and
     // the broker's validator rejects a new close while the old one works, so dry run keeps the refusal.
-    const eligibility = checkExitWalkEligibility(pos, ctx.pendingOrders, nowMs, { allowWorkingClose: !ctx.dryRun });
-    if (!eligibility.ok) return { kind: 'refused', text: refusalText(eligibility.reason) };
     try {
       const token = await getAccessToken();
+      // ORDER-FRESH-0001: the working close is read from TastyTrade now (opening, Refresh and the start click), not from the card.
+      const working = ctx.dryRun ? null : await readWorkingCloseNow(pos, token);
+      const eligibility = checkExitWalkEligibility(working ? { ...pos, hasGtc: working.hasGtc } : pos, ctx.pendingOrders, nowMs, { allowWorkingClose: !ctx.dryRun });
+      if (!eligibility.ok) return { kind: 'refused', text: refusalText(eligibility.reason) };
       const quotes = await getExecutableOptionQuotes(walkLegs.map(l => l.symbol), token);
       const quote = exitQuoteFromLegs(eligibility.side, walkLegs, quotes, Date.now());
       if (!quote) return { kind: 'refused', text: refusalText('quote_missing') };
@@ -145,7 +148,7 @@ function ExitWalkDialog({ pos, ctx, onClose }: { pos: Position; ctx: ExitWalkCon
       if (!start.ok) return { kind: 'refused', text: refusalText(start.reason) };
       const refusal = exitWalkGateRefusal({ pos, identity: eligibility.identity, side: eligibility.side, price_c: start.plan.prices_c[0], quote, nowMs: Date.now() });
       if (refusal) return { kind: 'refused', text: `No walk: ${refusal}` };
-      return { kind: 'ready', side: eligibility.side, plan: start.plan, quote, tickTable, eligibility };
+      return { kind: 'ready', side: eligibility.side, plan: start.plan, quote, tickTable, eligibility, working };
     } catch (error) {
       return { kind: 'refused', text: `No walk: ${error instanceof Error ? error.message : 'could not read the market.'}` };
     }
@@ -199,7 +202,7 @@ function ExitWalkDialog({ pos, ctx, onClose }: { pos: Position; ctx: ExitWalkCon
         setNotice('Prices updated. Check them, then start again.');
         return;
       }
-      const { side, plan, quote, tickTable, eligibility } = fresh;
+      const { side, plan, quote, tickTable, eligibility, working } = fresh;
       cancelRef.current = false;
       const config: BrowserExitWalkConfig = {
         accountNumber: pos.accountNumber,
@@ -214,19 +217,20 @@ function ExitWalkDialog({ pos, ctx, onClose }: { pos: Position; ctx: ExitWalkCon
       };
       const deps = ctx.dryRun ? createDryRunExitWalkDeps(config) : createBrowserExitWalkDeps(config);
       const first = plan.prices_c[0];
+      if (working && !working.hasGtc && pos.hasGtc) ctx.onDone();
       // EXIT-WALK-CANCEL-0001: the trader pressed "Cancel order and start walk". Cancel the working GTC close first; a refusal
       // (live bracket, any doubt) cancels nothing and stops here.
       let cancelledPrice: number | null = null;
       setCancelledOriginal(null);
       setRestored(false);
-      if (eligibility.workingClose && !ctx.dryRun) {
+      if (eligibility.workingClose && working) {
         try {
           const token = await getAccessToken();
           const cancelled = await cancelWorkingCloseForWalk(
             {
-              orderId: pos.gtcOrderId,
-              complexOrderId: (pos as any).gtcComplexOrderId ?? null,
-              originalPrice: pos.gtcOrderPrice,
+              orderId: working.gtcOrderId,
+              complexOrderId: working.gtcComplexOrderId,
+              originalPrice: working.gtcOrderPrice,
               stopAssessment: pos.stopAssessment,
               legSymbols: pos.legs.map(l => l.symbol),
             },
@@ -295,6 +299,7 @@ function ExitWalkDialog({ pos, ctx, onClose }: { pos: Position; ctx: ExitWalkCon
   // The walk cancelled the original and ended with nothing working: offer to put it back (never automatic after a Stop).
   const canPutBack = cancelledOriginal != null && !restored && !running && outcome != null
     && (outcome.kind === 'cancelled' || (outcome.kind === 'stopped' && !outcome.orderLive));
+  const workingPrice = ready?.working?.gtcOrderPrice ?? null;
   const sideForText: ExitSide = ready?.side ?? (pos.entryPriceEffect === 'Credit' ? 'buy' : 'sell');
   const rows = ready ? rowsWithLog(ready.plan, log.map(l => l.price_c), running) : [];
 
@@ -321,7 +326,7 @@ function ExitWalkDialog({ pos, ctx, onClose }: { pos: Position; ctx: ExitWalkCon
           ) : null}
           {willCancelWorking && !running && cancelledOriginal == null ? (
             <div data-testid="walk-working-close" className="rounded-lg border border-amber-700 bg-amber-500/5 px-3 py-2 text-xs text-slate-200">
-              This position has a working close order{pos.gtcOrderPrice != null ? ` (GTC at $${pos.gtcOrderPrice.toFixed(2)})` : ''}. Starting the walk cancels it first.
+              This position has a working close order{workingPrice != null ? ` (GTC at $${workingPrice.toFixed(2)})` : ''}. Starting the walk cancels it first.
               If the walk ends with nothing working, you can put it back.
             </div>
           ) : null}
