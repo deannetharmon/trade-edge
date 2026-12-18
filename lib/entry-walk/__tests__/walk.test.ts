@@ -239,3 +239,87 @@ describe('bracket follows every step (Ian condition 1)', () => {
     expect(new Set(payloads.map(p => JSON.stringify(p.orders))).size).toBe(5);
   });
 });
+
+describe('WALK-FOLLOW-0001: the walk follows a fresh quote', () => {
+  const NVDL_LADDER = [0.26, 0.25, 0.24];
+  const q = (netBid: number, netAsk: number, ageSeconds: number | null = 1): WalkQuote => ({ netBid, netAsk, legSpreads: [netAsk - netBid], ageSeconds });
+
+  /** A broker whose live order never fills, with a scripted list of quotes and a nextPrice that steps down to the fresh floor. */
+  function follow(quotes: (WalkQuote | null)[], extra: { maxPrices?: number } = {}) {
+    const calls: string[] = [];
+    let n = 0;
+    let quoteIndex = 0;
+    const open = new Map<string, number>([['o1', NVDL_LADDER[0]]]);
+    const deps: WalkDeps = {
+      async submit(price) { calls.push(`submit ${price}`); const id = `o${++n + 1}`; open.set(id, price); return id; },
+      async getStatus(id) { return open.has(id) ? st('live') : st('closed'); },
+      async cancel(id) { calls.push(`cancel ${id}`); open.delete(id); },
+      async getQuote() { calls.push('quote'); const quote = quotes[Math.min(quoteIndex, quotes.length - 1)]; quoteIndex++; return quote; },
+      priceValid() { return true; },
+      nextPrice(quote, current, ladderNext) {
+        const floor = Math.round(((quote.netBid + quote.netAsk) / 2) * 100 - 0.0001) / 100; // nearest cent, a half cent rounds down
+        const stepped = ladderNext ?? Math.round((current - 0.01) * 100) / 100;
+        const next = Math.max(stepped, floor);
+        return next >= current ? null : next;
+      },
+      async sleep() {},
+      cancelRequested() { return false; },
+      abandoned() { return false; },
+    };
+    return { deps, calls, open, run: () => runWalk({ ladder: NVDL_LADDER, firstOrderId: 'o1', deps, stepMs: 45_000, ...extra }) };
+  }
+  const submitted = (calls: string[]) => calls.filter(c => c.startsWith('submit'));
+
+  it('keeps walking past the starting ladder when the mid has fallen', async () => {
+    const f = follow([q(0.2, 0.27), q(0.2, 0.27), q(0.18, 0.24), q(0.18, 0.24), q(0.18, 0.24), q(0.18, 0.24)]);
+    const out = await f.run();
+    expect(submitted(f.calls)).toEqual(['submit 0.25', 'submit 0.24', 'submit 0.23', 'submit 0.22', 'submit 0.21']);
+    expect(out).toMatchObject({ kind: 'ended_working', price: 0.21, mid: 0.21 });
+    expect(f.open.size).toBe(1);
+  });
+
+  it('reaching the floor ends the walk with the order working, not as an error', async () => {
+    const f = follow([q(0.24, 0.28)]); // mid 0.26: the first price is already at the floor
+    const out = await f.run();
+    expect(out).toMatchObject({ kind: 'ended_working', price: 0.26, orderId: 'o1', mid: 0.26 });
+    expect(submitted(f.calls)).toHaveLength(0);
+  });
+
+  it('a stale quote is re-read before the walk gives up on a step', async () => {
+    const f = follow([q(0.2, 0.27, 40), q(0.2, 0.27, 40), q(0.2, 0.27, 2)]);
+    const out = await f.run();
+    expect(submitted(f.calls)[0]).toBe('submit 0.25');
+    expect(out.kind).toBe('ended_working');
+  });
+
+  it('a quote that stays stale holds the price for two more steps, then stops with the order live', async () => {
+    const f = follow([null]);
+    const out = await f.run();
+    expect(out).toMatchObject({ kind: 'stopped', reason: 'stale_quote', orderLive: true, price: 0.26 });
+    expect(f.calls.filter(c => c === 'quote')).toHaveLength(9); // 3 steps x (1 read + 2 re-reads)
+    expect(submitted(f.calls)).toHaveLength(0);
+  });
+
+  it('a quote that recovers after a hold carries on', async () => {
+    const f = follow([null, null, null, q(0.2, 0.27)]);
+    const out = await f.run();
+    expect(submitted(f.calls)[0]).toBe('submit 0.25');
+    expect(out.kind).toBe('ended_working');
+  });
+
+  it('never tries more prices than maxPrices, however far the market falls', async () => {
+    const f = follow([q(0.05, 0.07)], { maxPrices: 4 });
+    const out = await f.run();
+    expect(submitted(f.calls)).toEqual(['submit 0.25', 'submit 0.24', 'submit 0.23']);
+    expect(out).toMatchObject({ kind: 'ended_working', price: 0.23 });
+  });
+
+  it('still never has more than one live order', async () => {
+    const f = follow([q(0.18, 0.24)]);
+    let max = 1;
+    const origSubmit = f.deps.submit;
+    f.deps.submit = async price => { const id = await origSubmit(price); max = Math.max(max, f.open.size); return id; };
+    await f.run();
+    expect(max).toBe(1);
+  });
+});

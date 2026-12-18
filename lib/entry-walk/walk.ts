@@ -10,7 +10,16 @@
 //   - resubmit only after the cancel is confirmed, so there is never more than one live entry order
 //   - no retries anywhere: any unexpected result stops the walk and says whether an order is still live
 
+//   - WALK-FOLLOW-0001: when the deps supply nextPrice, each step re-reads a fresh quote and recomputes the floor from it, so the walk
+//     follows the market (past the starting ladder if the mid has fallen). A stale quote is re-read, then waited out for up to two
+//     more steps before the walk stops; reaching the floor ends the walk with the order working, it is not an error.
+
 export const WALK_QUOTE_MAX_AGE_SECONDS = 15;
+/** WALK-FOLLOW-0001: most prices one walk will try, however far the market falls. */
+export const WALK_MAX_PRICES = 8;
+const STALE_RETRY_READS = 2;
+const STALE_RETRY_GAP_MS = 1500;
+const STALE_HOLDS_MAX = 2;
 
 export type WalkOrderState = 'live' | 'filled' | 'partial' | 'closed' | 'unknown';
 
@@ -45,6 +54,11 @@ export interface WalkDeps {
   getQuote(): Promise<WalkQuote | null>;
   /** Is the price still on the safe side of the end price for this fresh quote? */
   priceValid(quote: WalkQuote, price: number): boolean;
+  /**
+   * WALK-FOLLOW-0001: the next price from a fresh quote, or null when there is nowhere further to go. `ladderNext` is the starting
+   * ladder's next price, null once it is used up. When this is provided it replaces priceValid.
+   */
+  nextPrice?(quote: WalkQuote, current: number, ladderNext: number | null): number | null;
   sleep(ms: number): Promise<void>;
   cancelRequested(): boolean;
   /** The page is closing or reloading: stop touching the broker and leave the live order as it is. */
@@ -73,7 +87,7 @@ export type WalkOutcome =
   | { kind: 'filled'; price: number; orderId: string }
   | { kind: 'partial'; price: number; orderId: string; filledQty: number; totalQty: number }
   | { kind: 'cancelled' }
-  | { kind: 'ended_working'; price: number; orderId: string }
+  | { kind: 'ended_working'; price: number; orderId: string; mid?: number | null }
   | { kind: 'stopped'; reason: WalkStopReason; orderLive: boolean; price: number | null; orderId: string | null; message: string };
 
 export interface RunWalkInput {
@@ -81,6 +95,8 @@ export interface RunWalkInput {
   firstOrderId: string;
   deps: WalkDeps;
   stepMs: number;
+  /** Most prices to try in total (default WALK_MAX_PRICES). */
+  maxPrices?: number;
 }
 
 const SLICE_MS = 250;
@@ -88,11 +104,12 @@ const SLICE_MS = 250;
 const CONFIRM_READS = 4;
 const CONFIRM_GAP_MS = 400;
 
-export async function runWalk({ ladder, firstOrderId, deps, stepMs }: RunWalkInput): Promise<WalkOutcome> {
+export async function runWalk({ ladder, firstOrderId, deps, stepMs, maxPrices = WALK_MAX_PRICES }: RunWalkInput): Promise<WalkOutcome> {
   const log: WalkLogEntry[] = [];
   const publish = () => deps.onLog?.(log.map(entry => ({ ...entry })));
 
   let index = 0;
+  let staleHolds = 0;
   let orderId: string | null = firstOrderId;
   let price = ladder[0];
   log.push({ price, state: 'waiting' });
@@ -153,16 +170,41 @@ export async function runWalk({ ladder, firstOrderId, deps, stepMs }: RunWalkInp
       if (waitResult === 'cancel') return await cancelAndFinish();
 
       mark('no_fill');
-      if (index >= ladder.length - 1) return { kind: 'ended_working', price, orderId: orderId as string };
+      const ladderNext = index + 1 < ladder.length ? ladder[index + 1] : null;
+      if (!deps.nextPrice && ladderNext == null) return { kind: 'ended_working', price, orderId: orderId as string };
+      if (index + 1 >= maxPrices) return { kind: 'ended_working', price, orderId: orderId as string };
 
-      // 3. Fresh quote: stale or moved means stop, leaving the working order as it is.
-      const next = ladder[index + 1];
-      let quote: WalkQuote | null = null;
-      try { quote = await deps.getQuote(); } catch (error) { if (error instanceof WalkAuthError) throw error; quote = null; }
-      if (!quote || quote.ageSeconds == null || quote.ageSeconds > WALK_QUOTE_MAX_AGE_SECONDS || !(quote.netBid > 0) || quote.netAsk < quote.netBid) {
+      // 3. Fresh quote: stale or moved means stop, leaving the working order as it is. With nextPrice, a stale quote is re-read and
+      // then waited out for up to two more steps, and reaching the floor simply ends the walk.
+      const readQuote = async (): Promise<WalkQuote | null> => {
+        const reads = deps.nextPrice ? 1 + STALE_RETRY_READS : 1;
+        for (let attempt = 0; attempt < reads; attempt++) {
+          if (attempt > 0) await deps.sleep(STALE_RETRY_GAP_MS);
+          let candidate: WalkQuote | null = null;
+          try { candidate = await deps.getQuote(); } catch (error) { if (error instanceof WalkAuthError) throw error; candidate = null; }
+          if (candidate && candidate.ageSeconds != null && candidate.ageSeconds <= WALK_QUOTE_MAX_AGE_SECONDS && candidate.netBid > 0 && candidate.netAsk >= candidate.netBid) return candidate;
+        }
+        return null;
+      };
+      const quote = await readQuote();
+      if (!quote) {
+        if (deps.nextPrice && staleHolds < STALE_HOLDS_MAX) {
+          staleHolds += 1;
+          mark('no_fill', 'quote is stale, holding this price');
+          continue;
+        }
         return stop('stale_quote', 'The quote went stale. Nothing was resubmitted.', true);
       }
-      if (!deps.priceValid(quote, next)) return stop('market_moved', 'The market moved past the floor. Nothing was resubmitted.', true);
+      staleHolds = 0;
+      let next: number;
+      if (deps.nextPrice) {
+        const stepped = deps.nextPrice(quote, price, ladderNext);
+        if (stepped == null) return { kind: 'ended_working', price, orderId: orderId as string, mid: Number(((quote.netBid + quote.netAsk) / 2).toFixed(3)) };
+        next = stepped;
+      } else {
+        next = ladderNext as number;
+        if (!deps.priceValid(quote, next)) return stop('market_moved', 'The market moved past the floor. Nothing was resubmitted.', true);
+      }
       if (deps.abandoned()) return stop('abandoned', 'The page was closed. The order stays at its last price.', true);
       if (deps.cancelRequested()) return await cancelAndFinish();
 

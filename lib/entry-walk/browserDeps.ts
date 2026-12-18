@@ -3,7 +3,7 @@
 // ENTRY-WALK-0001: the browser-side broker calls behind the walk engine (TastyTrade is browser-side only).
 // Every call here is a single attempt: nothing retries, and a 401 becomes WalkAuthError so the walk stops.
 
-import { priceStillValid } from './ladder';
+import { nextWalkPrice, priceStillValid } from './ladder';
 import { netQuoteFromLegs, parseComplexOrderStatus, type RawQuote, type WalkLeg } from './broker';
 import { WalkAuthError, type WalkDeps, type WalkLogEntry } from './walk';
 import type { TickTable } from '@/lib/portfolio/tickSize';
@@ -60,6 +60,10 @@ export function createBrowserWalkDeps(config: BrowserWalkConfig): WalkDeps {
     },
     priceValid(quote, price) {
       return priceStillValid({ side: 'credit', netBid: quote.netBid, netAsk: quote.netAsk, legSpreads: quote.legSpreads, minCredit: null, tickTable: config.tickTable }, price);
+    },
+    // WALK-FOLLOW-0001: the floor is recomputed from each fresh quote, so the walk follows the market instead of ending at the starting ladder.
+    nextPrice(quote, current, ladderNext) {
+      return nextWalkPrice({ side: 'credit', netBid: quote.netBid, netAsk: quote.netAsk, tickTable: config.tickTable }, current, ladderNext);
     },
     sleep: config.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))),
     cancelRequested: config.cancelRequested,

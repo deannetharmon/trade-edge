@@ -7,7 +7,8 @@
 import { tickSizeFor, type TickTable } from '@/lib/portfolio/tickSize';
 
 export const WALK_STEPS = 5;
-export const WALK_STEP_MS = 3500;
+/** Default wait at each price, in ms. WALK-FOLLOW-0001: the trader can change it (lib/entry-walk/stepSetting.ts); the course says 30-60 seconds per penny. */
+export const WALK_STEP_MS = 45_000;
 /** The default per-leg bid-ask limit (the course rule, RULES.BID_ASK_MAX = 0.10), in cents. WALK-WIDTH-0001: callers pass the limit the scan used. */
 export const WALK_MAX_LEG_SPREAD_CENTS = 10;
 
@@ -129,4 +130,43 @@ export function priceStillValid(input: LadderInput, price: number): boolean {
   const endS = endScaled(input, bid, ask);
   const priceScaled = toCents(price) * SCALE;
   return input.side === 'credit' ? priceScaled >= endS : priceScaled <= endS;
+}
+
+/** What a step needs from a fresh quote. */
+export interface FreshQuoteInput {
+  side: WalkSide;
+  netBid: number;
+  netAsk: number;
+  tickTable: TickTable | null;
+}
+
+/**
+ * WALK-FOLLOW-0001: the walk's end price recomputed from a FRESH quote -- the mid rounded to the NEAREST tick (a half tick rounds toward
+ * the mid's inside: credit down, debit up). The starting ladder rounds its end up to stay on the safe side; a walk that follows the market
+ * uses this instead, so a cheap put is not left 1-2 cents above the mid. Dollars; null for a missing or crossed quote.
+ */
+export function freshWalkEnd(input: FreshQuoteInput): number | null {
+  const bid = toCents(input.netBid);
+  const ask = toCents(input.netAsk);
+  if (![input.netBid, input.netAsk].every(Number.isFinite) || bid <= 0 || ask < bid) return null;
+  return roundHalfTowardMid(16 * (bid + ask), input.side, input.tickTable) / 100;
+}
+
+/**
+ * WALK-FOLLOW-0001: the next price to try, from the fresh quote. `ladderNext` is the starting ladder's next price, or null once the ladder
+ * is used up; then the walk keeps going one tick at a time toward the fresh end price. Credit goes down, debit goes up, and neither goes
+ * past the fresh end. Null means there is nowhere further to go: the order stays working where it is (at or past the mid).
+ */
+export function nextWalkPrice(input: FreshQuoteInput, current: number, ladderNext: number | null): number | null {
+  const end = freshWalkEnd(input);
+  if (end == null || !Number.isFinite(current)) return null;
+  const credit = input.side === 'credit';
+  const currentCents = toCents(current);
+  const endCents = toCents(end);
+  if (credit ? currentCents <= endCents : currentCents >= endCents) return null;
+  const tick = tickCentsAt(currentCents * SCALE, input.tickTable);
+  const stepped = ladderNext != null ? toCents(ladderNext) : credit ? currentCents - tick : currentCents + tick;
+  if (credit ? stepped >= currentCents : stepped <= currentCents) return null;
+  const nextCents = credit ? Math.max(stepped, endCents) : Math.min(stepped, endCents);
+  return nextCents / 100;
 }

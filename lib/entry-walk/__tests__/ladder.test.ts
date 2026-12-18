@@ -1,7 +1,7 @@
 // lib/entry-walk/__tests__/ladder.test.ts
 
 import { describe, expect, it } from 'vitest';
-import { buildWalkLadder, priceStillValid, type LadderInput } from '../ladder';
+import { buildWalkLadder, freshWalkEnd, nextWalkPrice, priceStillValid, type LadderInput } from '../ladder';
 import type { TickTable } from '@/lib/portfolio/tickSize';
 
 const COARSE: TickTable = [{ threshold: 3, value: 0.01 }, { threshold: null, value: 0.05 }];
@@ -86,4 +86,48 @@ describe('priceStillValid', () => {
     expect(priceStillValid(base({ side: 'debit', netBid: 2.0, netAsk: 2.4 }), 2.2)).toBe(true);
     expect(priceStillValid(base({ side: 'debit', netBid: 1.8, netAsk: 2.0 }), 2.2)).toBe(false);
   });
+});
+
+describe('WALK-FOLLOW-0001: the floor follows a fresh quote', () => {
+  const q = (netBid: number, netAsk: number, over: Partial<{ side: 'credit' | 'debit'; tickTable: TickTable | null }> = {}) => ({ side: 'credit' as const, netBid, netAsk, tickTable: null, ...over });
+
+  it('the NVDL case: the start ladder ends at $0.24, a half-cent mid now rounds to the nearest tick', () => {
+    expect(prices(base({ netBid: 0.2, netAsk: 0.27, legSpreads: [0.07] }))).toEqual([0.26, 0.25, 0.24]);
+    expect(freshWalkEnd(q(0.2, 0.27))).toBe(0.23); // mid 0.235: a half tick goes toward the inside (credit: down)
+    expect(freshWalkEnd(q(0.2, 0.24))).toBe(0.22);
+  });
+
+  it('a debit end rounds a half tick up', () => expect(freshWalkEnd(q(2.0, 2.41, { side: 'debit' }))).toBe(2.21));
+
+  it('a missing or crossed quote has no end', () => {
+    expect(freshWalkEnd(q(0, 0.2))).toBeNull();
+    expect(freshWalkEnd(q(0.3, 0.2))).toBeNull();
+  });
+
+  it('follows the ladder while the market has not moved', () => expect(nextWalkPrice(q(0.2, 0.27), 0.26, 0.25)).toBe(0.25));
+
+  it('runs past the ladder end, one tick at a time, when the mid has fallen', () => {
+    expect(nextWalkPrice(q(0.18, 0.24), 0.24, null)).toBe(0.23); // mid 0.21
+    expect(nextWalkPrice(q(0.18, 0.24), 0.23, null)).toBe(0.22);
+    expect(nextWalkPrice(q(0.18, 0.24), 0.22, null)).toBe(0.21);
+    expect(nextWalkPrice(q(0.18, 0.24), 0.21, null)).toBeNull(); // at the floor
+  });
+
+  it('never goes below the fresh floor, even when the ladder says to', () => expect(nextWalkPrice(q(0.2, 0.24), 0.23, 0.2)).toBe(0.22));
+
+  it('a price already at or below the fresh floor has nowhere to go (the market rose)', () => {
+    expect(nextWalkPrice(q(0.3, 0.34), 0.26, 0.25)).toBeNull();
+    expect(nextWalkPrice(q(0.2, 0.24), 0.22, null)).toBeNull();
+  });
+
+  it('steps by the option tick (5 cents at $3 and above)', () => {
+    expect(nextWalkPrice(q(3.3, 3.7, { tickTable: COARSE }), 3.65, null)).toBe(3.6);
+  });
+
+  it('debit goes up and stops at the fresh ceiling', () => {
+    expect(nextWalkPrice(q(2.0, 2.4, { side: 'debit' }), 2.05, null)).toBe(2.06);
+    expect(nextWalkPrice(q(2.0, 2.4, { side: 'debit' }), 2.2, null)).toBeNull();
+  });
+
+  it('a missing quote returns nothing', () => expect(nextWalkPrice(q(0, 0), 0.25, 0.24)).toBeNull());
 });
